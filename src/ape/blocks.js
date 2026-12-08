@@ -125,6 +125,9 @@ export function loadBlockly() {
     await addScript(`${BASE}msg-es.js`);
     const Blockly = window.Blockly;
     Blockly.common.defineBlocksWithJsonArray(blockDefs());
+    // los editores de números, textos y menús se abren dentro del juego (así se ven en pantalla completa)
+    const shell = document.getElementById('game-shell');
+    if (shell) Blockly.common.setParentContainer(shell);
     window.__apeBlocksReady = true;
     return Blockly;
   })().catch((e) => { loading = null; throw e; });
@@ -163,6 +166,14 @@ export async function createWorkspace(container, { state = null, readOnly = fals
     zoom: { controls: !readOnly, wheel: false, startScale: readOnly ? 0.8 : 0.85, maxScale: 2, minScale: 0.4, scaleSpeed: 1.15 },
     grid: { spacing: 22, length: 2, colour: '#d6dbdf', snap: false },
   });
+  // que el juego no reciba las teclas mientras se escribe un número o un texto en un bloque
+  for (const sel of ['.blocklyWidgetDiv', '.blocklyDropDownDiv']) {
+    document.querySelectorAll(sel).forEach((el) => {
+      if (el.dataset.apeKeys) return;
+      el.dataset.apeKeys = '1';
+      for (const type of ['keydown', 'keyup', 'keypress']) el.addEventListener(type, (e) => e.stopPropagation());
+    });
+  }
   if (!readOnly) {
     ws.registerToolboxCategoryCallback('MB_VARIABLES', (w) => {
       const list = [{ kind: 'button', text: 'Crear una variable...', callbackKey: 'MB_NEW_VAR' }];

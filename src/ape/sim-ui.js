@@ -339,10 +339,12 @@ export function renderOhm(p, ctx, { verdict }) {
     if (VOLTS[vi] !== 9) { verdict(ctx, false, 'El reto es con la pila de 9 V. Elígela y ajusta la resistencia.'); return; }
     verdict(ctx, i >= 10 && i <= 20, p.fail);
   } }, '✔ Comprobar');
-  ctx.work.append(svgBox, amp, formula, state,
-    h('fieldset', { class: 'apec-fieldset' }, h('legend', {}, 'Pila'), voltBox),
-    h('fieldset', { class: 'apec-fieldset' }, h('legend', {}, 'Resistencia: ', rLabel), slider),
-    h('ul', { class: 'apec-mb-goals' }, goal1, goal2), h('div', { class: 'apec-row' }, check));
+  ctx.work.append(h('div', { class: 'apec-sim-grid2' },
+    h('div', { class: 'apec-sim-col' }, svgBox, amp, formula, state),
+    h('div', { class: 'apec-sim-col' },
+      h('fieldset', { class: 'apec-fieldset' }, h('legend', {}, 'Pila'), voltBox),
+      h('fieldset', { class: 'apec-fieldset' }, h('legend', {}, 'Resistencia: ', rLabel), slider),
+      h('ul', { class: 'apec-mb-goals' }, goal1, goal2), h('div', { class: 'apec-sim-actions' }, check))));
 }
 
 /* ======================================================================
@@ -447,104 +449,81 @@ export function renderWires(p, ctx, { verdict }) {
    CONECTAR A LA PLACA (LED y sensor externo: polos, energía y tierra)
    ====================================================================== */
 const PADS = { P0: 110, P1: 210, P2: 310, '3V': 420, GND: 530 };
-const PART_TERMS = {
-  'L+': { x: 140, y: 170, part: 'led', label: '+ pata larga (ánodo)', color: '#e5484d', anchor: 'end', lx: -12 },
-  'L-': { x: 178, y: 158, part: 'led', label: '− pata corta (cátodo)', color: '#9aa7b4', anchor: 'start', lx: 12 },
-  SV: { x: 405, y: 160, part: 'sensor', label: 'VCC +', color: '#e5484d', anchor: 'middle', lx: 0 },
-  SG: { x: 465, y: 160, part: 'sensor', label: 'GND −', color: '#9aa7b4', anchor: 'middle', lx: 0 },
-  SO: { x: 525, y: 160, part: 'sensor', label: 'OUT señal', color: '#2ea043', anchor: 'middle', lx: 0 },
+const LEDS = {
+  led: { name: 'LED rojo', color: '#ff4040', dim: 'rgba(255,64,64,.3)', x: 150, pin: 'P0', res: '100', plus: 'L+', minus: 'L-' },
+  led2: { name: 'LED verde', color: '#2ee66b', dim: 'rgba(46,230,107,.28)', x: 380, pin: 'P1', res: '10', plus: 'V+', minus: 'V-' },
 };
+const PART_TERMS = {
+  'L+': { x: 140, y: 170, part: 'led', label: '+ pata larga', color: '#e5484d', anchor: 'end', lx: -12 },
+  'L-': { x: 178, y: 158, part: 'led', label: '− pata corta', color: '#9aa7b4', anchor: 'start', lx: 12 },
+  'V+': { x: 370, y: 170, part: 'led2', label: '+ pata larga', color: '#e5484d', anchor: 'end', lx: -12 },
+  'V-': { x: 408, y: 158, part: 'led2', label: '− pata corta', color: '#9aa7b4', anchor: 'start', lx: 12 },
+};
+const RES_NAME = { 10: '10 Ω', 100: '100 Ω', '10k': '10 kΩ' };
 
-/** Revisa las conexiones a la placa. wires: [[terminal, pad]] · parts: ['led'] o ['led','sensor'] */
-export function checkPinWiring(wires, parts, power, resistor = '100') {
+/** Revisa las conexiones a la placa. wires: [[pata, pin]] · parts: ['led'] o ['led','led2'] · res: { led: '100', led2: '10' } */
+export function checkPinWiring(wires, parts, power, res = {}) {
   const at = (t) => [...new Set(wires.filter(([a]) => a === t).map(([, b]) => b))];
-  const used = Object.keys(PART_TERMS).filter((t) => parts.includes(PART_TERMS[t].part));
-  for (const t of used) if (at(t).length > 1) return { ok: false, msg: `La ${PART_TERMS[t].label} tiene dos cables a lugares distintos. Cada pata va a un solo lugar.` };
-  const one = (t) => at(t)[0] || null;
-  if (parts.includes('sensor')) {
-    const v = one('SV'); const g = one('SG'); const o = one('SO');
-    if (v === 'GND' && g === '3V') return { ok: false, danger: true, msg: '⚠️ Invertiste los polos del sensor: el + está en GND y el − en 3V. ¡Así el sensor se puede dañar!' };
-    if (v && v !== '3V') return { ok: false, msg: v === 'GND' ? '⚠️ El VCC (+) del sensor está en GND (−): polos invertidos.' : 'El VCC (+) del sensor es su alimentación: va a 3V, no a un pin de señal.' };
-    if (g && g !== 'GND') return { ok: false, msg: 'El GND (−) del sensor va a la tierra de la placa: GND.' };
-    if (o === '3V' || o === 'GND') return { ok: false, msg: 'La señal (OUT) del sensor no va a la alimentación: va a un pin, el P1.' };
-    if (!v) return { ok: false, msg: 'El sensor no tiene energía: conecta su VCC (+) a 3V.' };
-    if (!g) return { ok: false, msg: 'Al sensor le falta la tierra: conecta su GND (−) al GND de la placa.' };
-    if (!o) return { ok: false, msg: 'Falta conectar la señal (OUT) del sensor al pin P1, para que la placa pueda leerlo.' };
-    if (o !== 'P1') return { ok: false, msg: 'El programa lee el sensor en el pin P1: conecta ahí la señal (OUT).' };
+  for (const k of parts) {
+    const L = LEDS[k];
+    for (const t of [L.plus, L.minus]) if (at(t).length > 1) return { ok: false, msg: `Una pata del ${L.name} tiene dos cables a lugares distintos. Cada pata va a un solo lugar.` };
+    const a = at(L.plus)[0] || null; const c = at(L.minus)[0] || null;
+    if (!a || !c) return { ok: false, msg: `Al ${L.name} le falta un cable en la ${!a ? 'pata larga (+)' : 'pata corta (−)'}.` };
+    if (a === c) return { ok: false, msg: `Las dos patas del ${L.name} están en el mismo lugar: la corriente no pasa por el LED.` };
+    if (a === 'GND' && c !== 'GND') return { ok: false, msg: `El ${L.name} está al revés: la pata larga (+) va al pin ${L.pin} y la pata corta (−) a GND.` };
+    if (c !== 'GND') return { ok: false, msg: `La pata corta (−) del ${L.name} tiene que ir a la tierra: GND.` };
+    if (a === '3V') return { ok: false, msg: `Así el ${L.name} queda prendido siempre: está conectado directo a 3V y el programa no lo puede manejar. Conecta la pata larga al pin ${L.pin}.` };
+    if (a !== L.pin) return { ok: false, msg: `El programa maneja el ${L.name} desde el pin ${L.pin}: conecta ahí su pata larga (+).` };
+    const r = res[k];
+    if (!r) return { ok: false, msg: `Falta elegir la resistencia del ${L.name}.` };
+    if (r !== L.res) {
+      if (r === '10k') return { ok: false, msg: `Con 10 kΩ casi no pasa corriente y el ${L.name} apenas se ve. El kit indica ${RES_NAME[L.res]} (10 kΩ es para el LDR).` };
+      return { ok: false, msg: k === 'led' ? 'Para un LED rojo el kit indica una resistencia de 100 Ω. La de 10 Ω es para los LED verde y azul: con el rojo pasa demasiada corriente.' : 'Para un LED verde el kit indica una resistencia de 10 Ω (la de 100 Ω es para el rojo): con 100 Ω el verde brilla muy poco.' };
+    }
   }
-  const a = one('L+'); const k = one('L-');
-  if (!a || !k) return { ok: false, msg: `Al LED le falta un cable en la ${!a ? 'pata larga (+)' : 'pata corta (−)'}.` };
-  if (a === k) return { ok: false, msg: 'Las dos patas del LED están en el mismo lugar: la corriente no pasa por el LED.' };
-  if (a === 'GND' && k !== 'GND') return { ok: false, msg: 'El LED está al revés: la pata larga (+) va al pin P0 y la pata corta (−) a GND.' };
-  if (k !== 'GND') return { ok: false, msg: 'La pata corta (−) del LED tiene que ir a la tierra: GND.' };
-  if (a === '3V') return { ok: false, msg: 'Así el LED queda prendido siempre: está conectado directo a 3V y el programa no lo puede manejar. Conecta la pata larga al pin P0.' };
-  if (a !== 'P0') return { ok: false, msg: 'El programa maneja el LED desde el pin P0: conecta ahí la pata larga (+).' };
-  if (resistor === '10') return { ok: false, msg: 'Para un LED rojo el kit indica una resistencia de 100 Ω. La de 10 Ω es para los LED verde y azul: con el rojo pasa demasiada corriente.' };
-  if (resistor === '10k') return { ok: false, msg: 'Con 10 kΩ casi no pasa corriente y el LED apenas se ve. Para un LED rojo el kit indica 100 Ω (10 kΩ es para el LDR).' };
-  if (!resistor) return { ok: false, msg: 'Falta elegir la resistencia que va en la pata larga del LED.' };
   if (!power) return { ok: false, msg: 'Las conexiones están bien, pero la placa no tiene energía. Conecta el USB (o la pila) para darle energía.' };
-  return { ok: true, msg: parts.includes('sensor') ? '✔ Todo conectado y con energía: LED con su resistencia en P0 y GND; sensor con VCC en 3V, GND en GND y OUT en P1.' : '✔ LED bien conectado: resistencia de 100 Ω y pata larga en P0, pata corta en GND. ¡Y la placa tiene energía!' };
+  return { ok: true, msg: parts.includes('led2') ? '✔ ¡Funciona! Rojo en P0 con 100 Ω, verde en P1 con 10 Ω y las dos patas cortas comparten el GND (tierra común).' : '✔ LED bien conectado: resistencia de 100 Ω, pata larga en P0, pata corta en GND. ¡Y la placa tiene energía!' };
 }
 
 export function renderPinwire(p, ctx, { verdict }) {
   const parts = p.parts;
-  let wires = ctx.done ? [['L+', 'P0'], ['L-', 'GND'], ...(parts.includes('sensor') ? [['SV', '3V'], ['SG', 'GND'], ['SO', 'P1']] : [])] : [];
+  const solved = { led: [['L+', 'P0'], ['L-', 'GND']], led2: [['V+', 'P1'], ['V-', 'GND']] };
+  let wires = ctx.done ? parts.flatMap((k) => solved[k]) : [];
   let power = Boolean(ctx.done);
   let pick = null;
-  let resistor = ctx.done ? '100' : null;
-  let pressed = false;
-  let blinkOn = false;
+  const res = ctx.done ? Object.fromEntries(parts.map((k) => [k, LEDS[k].res])) : {};
+  let phase = false;
   let timer = null;
-  const tested = { press: false, release: false };
   let passed = Boolean(ctx.done);
   const box = h('div', { class: 'apec-circuit-svg apec-wires apec-pinwire' });
-  const result = h('p', { class: 'apec-circuit-result', 'aria-live': 'polite' }, 'Toca una pata del componente y después el lugar de la placa donde va.');
-  const goals = p.parts.includes('sensor') ? h('ul', { class: 'apec-mb-goals' }) : null;
-  const status = () => checkPinWiring(wires, parts, power, resistor);
-  const ledLit = () => {
+  const result = h('p', { class: 'apec-circuit-result', 'aria-live': 'polite' }, 'Toca una pata del LED y después el pin de la placa donde va.');
+  const status = () => checkPinWiring(wires, parts, power, res);
+  const lit = (k) => {
     const st = status();
-    if (!st.ok) return st.msg.startsWith('Así el LED queda prendido') && power;
-    return p.program === 'alarma' ? pressed : blinkOn;
-  };
-  const drawGoals = () => {
-    if (!goals) return;
-    const st = status();
-    const items = [[st.ok, 'LED y sensor bien conectados, con energía'], [tested.press, 'Al tocar el sensor, el LED se prende'], [tested.release, 'Al soltarlo, el LED se apaga']];
-    goals.replaceChildren(...items.map(([ok, t]) => h('li', { class: ok ? 'ok' : '' }, h('span', { 'aria-hidden': 'true' }, ok ? '✅' : '⬜'), h('b', {}, t))));
-  };
-  const evaluate = () => {
-    const st = status();
-    if (st.ok && p.program === 'alarma') { if (pressed) tested.press = true; else if (tested.press) tested.release = true; }
-    drawGoals();
-    if (st.ok && !passed && (p.program !== 'alarma' || (tested.press && tested.release))) { passed = true; verdict(ctx, true, ''); }
+    if (!st.ok) return power && st.msg.includes('directo a 3V') && st.msg.includes(LEDS[k].name);
+    if (p.program === 'semaforo') return k === 'led' ? phase : !phase;
+    return phase;
   };
   const draw = () => {
-    const lit = ledLit();
-    const st = status();
-    const svg = svgEl('svg', { viewBox: '0 0 640 350', role: 'img', 'aria-label': `Conexiones: ${wires.map(([a, b]) => `${PART_TERMS[a].label} a ${b}`).join(', ') || 'ninguna'}. Placa ${power ? 'con' : 'sin'} energía.` });
+    const svg = svgEl('svg', { viewBox: '0 0 640 350', role: 'img', 'aria-label': `Conexiones: ${wires.map(([a, b]) => `${LEDS[PART_TERMS[a].part].name} ${PART_TERMS[a].label} a ${b}`).join(', ') || 'ninguna'}. Placa ${power ? 'con' : 'sin'} energía.` });
+    const ledSvg = (k) => {
+      const L = LEDS[k]; const on = lit(k); const r = res[k];
+      return `<g transform="translate(${L.x} 60)">
+        ${on ? `<circle cx="0" cy="10" r="44" fill="${L.color}" opacity=".35"/>` : ''}
+        <path d="M-22 40 V8 a22 22 0 0 1 44 0 V40 Z" fill="${on ? L.color : L.dim}" stroke="currentColor" stroke-width="2.5"/>
+        <rect x="-27" y="38" width="54" height="8" rx="2" fill="${L.dim}" stroke="currentColor" stroke-width="2"/>
+        <path d="M-10 46 V110 M28 46 V98" stroke="rgb(160,165,175)" stroke-width="4"/>
+        ${r ? `<rect x="-17" y="62" width="14" height="30" rx="5" fill="rgb(222,196,140)" stroke="rgb(120,90,40)" stroke-width="1.5"/><path d="M-17 70 h14 M-17 77 h14 M-17 84 h14" stroke="${r === '100' ? 'rgb(140,70,20)' : r === '10' ? 'rgb(20,20,20)' : 'rgb(200,30,30)'}" stroke-width="2"/><text x="-24" y="82" font-size="11" text-anchor="end" fill="currentColor">${RES_NAME[r]}</text>` : ''}
+        <text x="0" y="-22" text-anchor="middle" font-size="13" font-weight="700" fill="currentColor">${L.name}</text>
+      </g>`;
+    };
     svg.innerHTML = `
       <rect x="40" y="246" width="560" height="96" rx="16" fill="rgb(28,30,38)" stroke="rgb(10,12,16)" stroke-width="3"/>
       <text x="320" y="272" text-anchor="middle" font-size="13" font-weight="800" fill="rgb(200,205,215)">micro:bit</text>
       <g transform="translate(62 262)">${power ? '<text font-size="20">🔌</text><text x="26" y="-2" font-size="11" fill="rgb(126,231,135)">USB</text>' : '<text font-size="11" y="4" fill="rgb(150,150,160)">sin energía</text>'}</g>
-      ${power ? '<circle cx="580" cy="268" r="5" fill="rgb(255,60,60)"><title>la placa tiene energía</title></circle>' : ''}
-      <g transform="translate(150 60)">
-        ${lit ? '<circle cx="0" cy="10" r="44" fill="rgba(255,60,60,.38)"/>' : ''}
-        <path d="M-22 40 V8 a22 22 0 0 1 44 0 V40 Z" fill="${lit ? '#ff4040' : 'rgba(255,64,64,.3)'}" stroke="currentColor" stroke-width="2.5"/>
-        <rect x="-27" y="38" width="54" height="8" rx="2" fill="${lit ? '#c81e1e' : 'rgba(200,30,30,.35)'}" stroke="currentColor" stroke-width="2"/>
-        <path d="M-10 46 V110 M28 46 V98" stroke="rgb(160,165,175)" stroke-width="4"/>
-        ${resistor ? `<rect x="-17" y="62" width="14" height="30" rx="5" fill="rgb(222,196,140)" stroke="rgb(120,90,40)" stroke-width="1.5"/><path d="M-17 70 h14 M-17 77 h14 M-17 84 h14" stroke="${resistor === '100' ? 'rgb(140,70,20)' : resistor === '10' ? 'rgb(20,20,20)' : 'rgb(200,30,30)'}" stroke-width="2"/><text x="-24" y="82" font-size="10" text-anchor="end" fill="currentColor">${resistor === '10k' ? '10 kΩ' : `${resistor} Ω`}</text>` : ''}
-        <text x="0" y="-22" text-anchor="middle" font-size="12" fill="currentColor">LED</text>
-      </g>
-      ${parts.includes('sensor') ? `
-      <rect x="382" y="58" width="166" height="74" rx="8" fill="rgb(20,70,140)" stroke="currentColor" stroke-width="2"/>
-      <rect x="400" y="70" width="50" height="34" rx="4" fill="rgb(30,30,30)"/>
-      <path d="M402 ${pressed ? 72 : 70} L ${pressed ? 452 : 446} ${pressed ? 66 : 50}" stroke="rgb(200,200,200)" stroke-width="3" stroke-linecap="round"/>
-      <circle cx="530" cy="78" r="5" fill="${pressed && power ? 'rgb(255,60,60)' : 'rgb(90,30,30)'}"/>
-      <text x="465" y="124" text-anchor="middle" font-size="11" font-weight="700" fill="white">Sensor de contacto</text>
-      <path d="M405 132 V150 M465 132 V150 M525 132 V150" stroke="rgb(160,165,175)" stroke-width="4"/>` : ''}`;
-    // pads
+      ${parts.map(ledSvg).join('')}`;
     for (const [name, x] of Object.entries(PADS)) {
-      const g = svgEl('g', { class: `apec-term apec-pad ${pick === name ? 'sel' : ''}`, tabindex: '0', role: 'button', 'aria-label': `Conector ${name} de la placa` });
+      const g = svgEl('g', { class: `apec-term apec-pad ${pick?.id === name ? 'sel' : ''}`, tabindex: '0', role: 'button', 'aria-label': `Conector ${name} de la placa` });
       g.append(svgEl('rect', { x: x - 30, y: 292, width: 60, height: 44, rx: 6, class: 'apec-pad-rect' }));
       const t = svgEl('text', { x, y: 320, 'text-anchor': 'middle', 'font-size': 14, 'font-weight': 900, class: 'apec-pad-text' }); t.textContent = name; g.append(t);
       const act = () => onPick(name, 'pad');
@@ -552,22 +531,20 @@ export function renderPinwire(p, ctx, { verdict }) {
       g.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(); } });
       svg.append(g);
     }
-    // cables
     wires.forEach(([term, pad], i) => {
       const A = PART_TERMS[term]; const x2 = PADS[pad];
-      const path = svgEl('path', { d: `M${A.x} ${A.y} C ${A.x} ${A.y + 80}, ${x2} ${200}, ${x2} 294`, class: 'apec-wire', style: `stroke:${A.color}`, tabindex: '0', role: 'button', 'aria-label': `Cable de ${A.label} a ${pad}. Toca para quitarlo.` });
+      const path = svgEl('path', { d: `M${A.x} ${A.y} C ${A.x} ${A.y + 80}, ${x2} 200, ${x2} 294`, class: 'apec-wire', style: `stroke:${A.color}`, tabindex: '0', role: 'button', 'aria-label': `Cable de ${LEDS[A.part].name} ${A.label} a ${pad}. Toca para quitarlo.` });
       const remove = () => { wires.splice(i, 1); result.textContent = 'Quitaste un cable.'; draw(); };
       path.addEventListener('click', remove);
       path.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); remove(); } });
       svg.append(path);
     });
-    // patas de los componentes
     for (const [id, t] of Object.entries(PART_TERMS)) {
       if (!parts.includes(t.part)) continue;
-      const g = svgEl('g', { class: `apec-term ${pick === id ? 'sel' : ''}`, tabindex: '0', role: 'button', 'aria-label': `${t.part === 'led' ? 'LED' : 'Sensor'}: ${t.label}` });
+      const g = svgEl('g', { class: `apec-term ${pick?.id === id ? 'sel' : ''}`, tabindex: '0', role: 'button', 'aria-label': `${LEDS[t.part].name}: ${t.label}` });
       g.append(svgEl('circle', { cx: t.x, cy: t.y, r: 24, class: 'apec-term-hit' }));
       g.append(svgEl('circle', { cx: t.x, cy: t.y, r: 11, class: 'apec-term-dot', style: `fill:${t.color}` }));
-      const tx = svgEl('text', { x: t.x + t.lx, y: t.part === 'sensor' ? t.y + 30 : t.y + 4, 'font-size': 12, fill: 'currentColor', 'text-anchor': t.anchor, 'font-weight': 700 });
+      const tx = svgEl('text', { x: t.x + t.lx, y: t.y + 4, 'font-size': 12, fill: 'currentColor', 'text-anchor': t.anchor, 'font-weight': 700 });
       tx.textContent = t.label; g.append(tx);
       const act = () => onPick(id, 'term');
       g.addEventListener('click', act);
@@ -575,52 +552,44 @@ export function renderPinwire(p, ctx, { verdict }) {
       svg.append(g);
     }
     box.replaceChildren(svg);
-    if (st.danger) box.classList.add('danger'); else box.classList.remove('danger');
   };
   const onPick = (id, kind) => {
-    if (!pick) { pick = { id, kind }; result.textContent = kind === 'pad' ? `Elegiste ${id}. Ahora toca la pata del componente.` : 'Ahora toca el lugar de la placa (P0, P1, P2, 3V o GND).'; draw(); return; }
+    if (!pick) { pick = { id, kind }; result.textContent = kind === 'pad' ? `Elegiste ${id}. Ahora toca la pata del LED.` : 'Ahora toca el pin de la placa (P0, P1, P2, 3V o GND).'; draw(); return; }
     if (pick.kind === kind) { pick = pick.id === id ? null : { id, kind }; draw(); return; }
     const term = kind === 'term' ? id : pick.id; const pad = kind === 'pad' ? id : pick.id;
     wires = wires.filter(([t]) => t !== term);
     wires.push([term, pad]);
     pick = null;
-    result.textContent = `Conectaste ${PART_TERMS[term].label} a ${pad}.`;
+    result.textContent = `Conectaste la ${PART_TERMS[term].label} del ${LEDS[PART_TERMS[term].part].name} a ${pad}.`;
     draw();
   };
+  const resCtls = parts.map((k) => {
+    const L = LEDS[k];
+    const boxR = h('div', { class: 'apec-cl-opts', role: 'radiogroup', 'aria-label': `Resistencia para el ${L.name}` });
+    const drawR = () => boxR.replaceChildren(...[['10', '10 Ω'], ['100', '100 Ω'], ['10k', '10 kΩ']].map(([v, l]) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(res[k] === v), class: `apec-pill ${res[k] === v ? 'on' : ''}`, onclick: () => { res[k] = v; drawR(); draw(); } }, l)));
+    drawR();
+    return h('fieldset', { class: 'apec-fieldset' }, h('legend', {}, `〰️ Resistencia del ${L.name}`), boxR);
+  });
   const powerBtn = h('button', { type: 'button', class: 'sqlc-btn' });
   const setPowerLabel = () => { powerBtn.textContent = power ? '🔌 Desconectar energía' : '🔌 Dar energía (USB)'; powerBtn.classList.toggle('sqlc-btn-run', !power); };
   powerBtn.addEventListener('click', () => { power = !power; setPowerLabel(); draw(); });
   setPowerLabel();
-  const resBox = h('div', { class: 'apec-cl-opts', role: 'radiogroup', 'aria-label': 'Resistencia para el LED rojo' });
-  const drawRes = () => resBox.replaceChildren(...[['10', '10 Ω'], ['100', '100 Ω'], ['10k', '10 kΩ']].map(([v, l]) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(resistor === v), class: `apec-pill ${resistor === v ? 'on' : ''}`, onclick: () => { resistor = v; drawRes(); draw(); } }, l)));
-  drawRes();
-  const resCtl = h('fieldset', { class: 'apec-fieldset' }, h('legend', {}, '〰️ Resistencia en la pata larga del LED rojo'), resBox);
-  const pressBtn = parts.includes('sensor') ? h('button', { type: 'button', class: 'sqlc-btn apec-press-btn' }, '👆 Mantener presionado el sensor') : null;
-  if (pressBtn) {
-    const down = (e) => { e.preventDefault(); pressed = true; pressBtn.classList.add('held'); draw(); evaluate(); };
-    const up = () => { if (!pressed) return; pressed = false; pressBtn.classList.remove('held'); draw(); evaluate(); };
-    pressBtn.addEventListener('pointerdown', down);
-    pressBtn.addEventListener('pointerup', up);
-    pressBtn.addEventListener('pointerleave', up);
-    pressBtn.addEventListener('keydown', (e) => { if ((e.key === ' ' || e.key === 'Enter') && !pressed) down(e); });
-    pressBtn.addEventListener('keyup', (e) => { if (e.key === ' ' || e.key === 'Enter') up(); });
-  }
   const test = h('button', { type: 'button', class: 'sqlc-btn sqlc-btn-primary', onclick: () => {
     const st = status();
     result.textContent = st.msg;
     draw();
     if (!st.ok) { verdict(ctx, false, st.msg); return; }
-    if (p.program === 'alarma' && !(tested.press && tested.release)) result.textContent += ' Ahora mantén presionado el sensor y después suéltalo.';
-    evaluate();
+    if (!passed) { passed = true; verdict(ctx, true, ''); }
   } }, '⚡ Probar conexiones');
   const clear = h('button', { type: 'button', class: 'sqlc-btn sqlc-btn-ghost', onclick: () => { wires = []; pick = null; result.textContent = 'Sin cables.'; draw(); } }, 'Quitar cables');
-  if (p.program === 'blink') timer = setInterval(() => { blinkOn = !blinkOn; if (status().ok) draw(); }, 500);
+  timer = setInterval(() => { phase = !phase; if (status().ok) draw(); }, p.program === 'semaforo' ? 1000 : 500);
   ctx.onLeave(() => clearInterval(timer));
   draw();
-  drawGoals();
-  const progView = p.programBlocks ? blocksView(p.programBlocks, ctx, undefined, '📄 Programa que ya tiene la placa') : h('div', { class: 'apec-codeview apec-pinwire-prog' }, h('div', { class: 'apec-codeview-title' }, '📄 Programa que ya tiene la placa'), h('pre', { class: 'apec-code' }, p.programText));
+  const progView = p.programBlocks ? blocksView(p.programBlocks, ctx, undefined, '📄 Programa que ya tiene la placa') : h('div', { class: 'apec-codeview' }, h('pre', { class: 'apec-code' }, p.programText || ''));
   progView.classList.add('apec-pinwire-prog');
-  ctx.work.append(progView, box, resCtl, h('div', { class: 'apec-row' }, powerBtn, pressBtn), result, goals, h('div', { class: 'apec-row' }, test, clear));
+  ctx.work.append(h('div', { class: 'apec-sim-grid2' },
+    h('div', { class: 'apec-sim-col' }, box, h('div', { class: 'apec-sim-actions' }, powerBtn, test, clear), result),
+    h('div', { class: 'apec-sim-col' }, ...resCtls, progView)));
 }
 
 /* ======================================================================
@@ -708,7 +677,8 @@ export function renderMltrain(p, ctx, { verdict }) {
     trainMsg.textContent = `✔ Modelo entrenado con ${ex.length} ejemplos (${p.classes.map((c, ci) => `${c.name}: ${ex.filter((x) => x.cat === ci).length}`).join(', ')}). Ahora pruébalo.`;
     resultBox.replaceChildren();
   } }, '🧠 Entrenar modelo');
-  testBox.replaceChildren(h('div', { class: 'apec-ml-head' }, '🔍 Probar con objetos nuevos'), h('div', { class: 'apec-ml-testrow' }, p.test.map((t) => h('button', { type: 'button', class: 'apec-ml-tile test', onclick: () => {
+  const testHead = h('div', { class: 'apec-ml-head' }, '🔍 Probar con objetos nuevos');
+  testBox.replaceChildren(testHead, h('div', { class: 'apec-ml-testrow' }, p.test.map((t) => h('button', { type: 'button', class: 'apec-ml-tile test', onclick: () => {
     if (!model) { resultBox.replaceChildren(h('p', {}, 'Primero entrena el modelo.')); return; }
     const r = model.predict(t.f);
     resultBox.replaceChildren(h('p', {}, h('b', {}, `${t.emoji} ${t.name}: `), `el modelo dice ${p.classes[r.best].icon} ${p.classes[r.best].name} con ${r.conf} % de confianza${stale ? ' (modelo viejo: vuelve a entrenar)' : ''}.`), bars(r));
@@ -729,8 +699,10 @@ export function renderMltrain(p, ctx, { verdict }) {
   } }, `✔ Comprobar (meta: ${p.minConf} % o más)`);
   draw();
   ctx.work.append(h('ol', { class: 'apec-ml-steps' }, h('li', {}, 'Clases'), h('li', {}, 'Ejemplos'), h('li', {}, 'Entrenar'), h('li', {}, 'Probar')),
-    h('div', { class: 'apec-ml-grid' }, h('div', { class: 'apec-ml-col' }, requestBox, poolBox), h('div', { class: 'apec-ml-col' }, balanceBox, classBox)),
-    h('div', { class: 'apec-row' }, train, trainBar), trainMsg, testBox, resultBox, h('div', { class: 'apec-row' }, check));
+    h('div', { class: 'apec-sim-grid2 apec-ml-layout' },
+      h('div', { class: 'apec-sim-col' }, requestBox, poolBox),
+      h('div', { class: 'apec-sim-col' }, balanceBox, classBox, h('div', { class: 'apec-sim-actions' }, train, trainBar), trainMsg, testBox, resultBox)));
+  testHead.append(check);
 }
 
 /* ======================================================================

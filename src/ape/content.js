@@ -320,10 +320,10 @@ export const MISSIONS = [
   /* ---------------------------------------------------------------- 4 */
   {
     n: 4, area: 'hw', icon: '💡', title: 'LED y sensores en la placa',
-    tema: 'Pines y periféricos: conectar un LED y un sensor del kit de Ceibal a la micro:bit',
+    tema: 'Pines y periféricos: conectar LED del kit de Ceibal a la micro:bit y programarlos con un sensor',
     goals: [
       'Conecto un LED a la placa con su resistencia y respetando los polos: pata larga al pin, pata corta a GND.',
-      'Conecto un sensor externo con su alimentación (3V), su tierra (GND) y su salida (OUT) a un pin.',
+      'Conecto dos LED a distintos pines con la resistencia que corresponde a cada color y la tierra (GND) compartida.',
       'Programo con bloques la placa para que el LED reaccione a un sensor.',
     ],
     lesson: [
@@ -371,11 +371,13 @@ export const MISSIONS = [
         fail: 'Revisa: resistencia de 100 Ω, pata larga (+) al pin P0, pata corta (−) a GND, y que la placa tenga energía.',
       },
       {
-        id: 'm5-b', title: 'Conectar un sensor de contacto', type: 'pinwire', parts: ['led', 'sensor'], program: 'alarma',
-        programBlocks: program([B('mb_forever', {}, { DO: stack(B('mb_ifelse', {}, { COND: putB(B('mb_compare', { OP: 'EQ' }, { A: put(B('mb_digital_read', { PIN: 'P1' })), B: num(1) })), DO: stack(B('mb_digital_write', { PIN: 'P0' }, { VALUE: num(1) })), ELSE: stack(B('mb_digital_write', { PIN: 'P0' }, { VALUE: num(0) })) })) })]),
-        prompt: `<p>Tito quiere una <b>alarma de choque</b> para el portón del depósito: cuando algo toca el <b>sensor de contacto</b>, se prende el LED. Conecta el <b>LED</b> y el <b>sensor</b>, dale energía y pruébalo.</p>
-          <p class="apec-tip">El sensor tiene 3 patas: <b>VCC</b> (energía), <b>GND</b> (tierra) y <b>OUT</b> (salida). Mira el programa: ¿en qué pin lee el sensor?</p>`,
-        fail: 'Revisa cada pata: VCC a 3V, GND a GND, OUT al pin que lee el programa, y el LED con su resistencia y sus polos bien puestos.',
+        id: 'm5-b', title: 'Semáforo con 2 LED', type: 'pinwire', parts: ['led', 'led2'], program: 'semaforo',
+        programBlocks: program([B('mb_forever', {}, { DO: stack(
+          B('mb_digital_write', { PIN: 'P0' }, { VALUE: num(1) }), B('mb_digital_write', { PIN: 'P1' }, { VALUE: num(0) }), B('mb_pause', {}, { MS: num(1000) }),
+          B('mb_digital_write', { PIN: 'P0' }, { VALUE: num(0) }), B('mb_digital_write', { PIN: 'P1' }, { VALUE: num(1) }), B('mb_pause', {}, { MS: num(1000) })) })]),
+        prompt: `<p>Rayo quiere un <b>semáforo</b> para la salida del garaje: un <b>LED rojo</b> en el pin <b>P0</b> y un <b>LED verde</b> en el pin <b>P1</b>, que se prenden de a uno. Elige la <b>resistencia de cada LED</b>, conéctalos y dale energía.</p>
+          <p class="apec-tip">Mira la tabla de la explicación: cada color lleva su resistencia. Las dos patas cortas van a <b>GND</b>: la tierra se comparte.</p>`,
+        fail: 'Revisa cada LED: su resistencia según el color, pata larga a su pin y pata corta a GND, y que la placa tenga energía.',
       },
       {
         id: 'm5-c', title: 'Programar el estacionamiento', type: 'mbsim', mode: 'code', pins: true, sensors: ['light'],
@@ -398,7 +400,7 @@ export const MISSIONS = [
         require: [{ re: /input\.light_level\s*\(/, msg: 'El programa tiene que leer el sensor de luz (nivel de luz).' }],
       },
     ],
-    reflection: 'Si conectas un sensor y no funciona, ¿qué revisarías primero? Usa las palabras energía, GND y OUT.',
+    reflection: 'Si conectas un LED y no prende, ¿qué revisarías primero? Usa las palabras energía, resistencia, pata larga y GND.',
   },
 
   /* ---------------------------------------------------------------- 5 */

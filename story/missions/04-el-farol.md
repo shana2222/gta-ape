@@ -29,10 +29,10 @@ bg: Taller de Chispa
 - Chispa: ¡Un kit nuevo! Los LED de anoche se me quemaron todos: los conecté sin resistencia.
 - Byte: Tito me contó. Toma:
 - ENTREGAR: kit-led
-- Chispa: Y Tito quiere una alarma con el sensor de contacto, pero le conecté VCC y GND al revés. ¡Puf! Humo.
-- Byte: El LED rojo lleva una resistencia de 100 Ω: pata larga al pin, corta a GND. Y el sensor: VCC a 3V, GND a GND y OUT a un pin.
+- Chispa: Y Rayo quiere un semáforo de dos luces para el garaje, pero no sé qué resistencia lleva cada color.
+- Byte: El LED rojo lleva 100 Ω y el verde 10 Ω. Pata larga al pin, pata corta a GND: la tierra la comparten.
 - Chispa: ¿Me ayudas a conectarlo bien? Primero en el simulador, como en Tinkercad.
 - APE: mision-4
-- Chispa: ¡La alarma anda y el estacionamiento avisa cuando llega un auto! Ahora entiendo para qué sirve la tierra.
+- Chispa: ¡El semáforo anda y el estacionamiento avisa cuando llega un auto! Ahora entiendo para qué sirve la tierra.
 - Byte: Pero quemar unos LED no apaga una ciudad entera. El apagón fue otra cosa.
 - Chispa: Pixel, en el laboratorio de la colina, revisa los datos de NÚCLEO. Llévale el pendrive que está en la PRACA-07.

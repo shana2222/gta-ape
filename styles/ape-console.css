@@ -554,3 +554,28 @@
 .apec-ml-balance.bad .apec-ml-balance-msg { color: var(--c-warn); }
 .apec-ml-balance .apec-ml-track i { background: var(--c-neon); }
 .apec-ml-request .apec-muted { margin: 0 0 8px; font-size: 14px; }
+
+/* ---- distribución de los simuladores: consigna fija, circuito, opciones y prueba a la vista ---- */
+.apec-sim .apec-act-left { position: sticky; top: 0; max-height: calc(100dvh - 170px); overflow-y: auto; }
+@media (max-width: 900px) { .apec-sim .apec-act-left { position: static; max-height: none; } }
+.apec-sim-grid2 { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); gap: 12px; align-items: start; }
+@media (max-width: 1100px) { .apec-sim-grid2 { grid-template-columns: 1fr; } }
+.apec-sim-col { display: grid; gap: 10px; align-content: start; min-width: 0; }
+.apec-sim-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.apec-sim-col .apec-circuit-result { margin: 0; }
+.apec-pinwire svg, .apec-sim-col .apec-circuit-svg svg { max-height: 300px; }
+.apec-sim-col .apec-pinwire-prog .apec-blockly-ro { height: 210px; }
+.apec-blockly { height: clamp(300px, calc(100dvh - 360px), 560px); }
+.apec-mb-layout-blocks .apec-console-sm { max-height: 110px; min-height: 48px; }
+.apec-blocks-py { max-height: 160px; }
+.apec-ml-pool, .apec-ml-classes { max-height: 42dvh; overflow-y: auto; }
+.apec-ml-tests .apec-ml-head { flex-wrap: wrap; }
+.apec-ml-tests .apec-ml-head .sqlc-btn { margin-left: auto; }
+.apec-sim-actions .apec-ml-bar { flex: 1; }
+.apec-ml-layout { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); }
+.apec-ml-layout .apec-ml-pool { max-height: calc(100dvh - 260px); grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+.apec-ml-layout .apec-ml-classes { max-height: 24dvh; }
+.apec-ml-layout .apec-ml-balance .apec-ml-barrow { grid-template-columns: 96px 1fr 30px; }
+.apec-ml-layout .apec-ml-tile.test { min-width: 92px; padding: 6px; }
+.apec-ml-layout .apec-ml-tests { margin-top: 0; }
+@media (max-width: 1100px) { .apec-ml-layout .apec-ml-pool, .apec-ml-layout .apec-ml-classes { max-height: none; } }

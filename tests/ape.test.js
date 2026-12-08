@@ -212,22 +212,20 @@ test('solucionador de circuitos: cerrado, abierto, invertido, quemado, corto y p
 /* ---------------- conexiones a la placa e IA ---------------- */
 import { trainModel } from '../src/ape/ml-sim.js';
 
-test('conexiones a la placa: polos, tierra, energía y sensor', async () => {
-  const { checkPinWiring } = await import('../src/ape/sim-ui.js').catch(() => ({}));
-  if (!checkPinWiring) return; // sim-ui usa el DOM solo al dibujar; la función de chequeo es pura
+test('conexiones a la placa: polos, tierra, energía y resistencia por color', async () => {
+  const { checkPinWiring } = await import('../src/ape/sim-ui.js');
   const led = [['L+', 'P0'], ['L-', 'GND']];
-  assert.equal(checkPinWiring(led, ['led'], true).ok, true);
-  assert.match(checkPinWiring(led, ['led'], true, '10').msg, /100 Ω/);
-  assert.match(checkPinWiring(led, ['led'], true, '10k').msg, /casi no pasa/);
-  assert.equal(checkPinWiring(led, ['led'], false).ok, false);
-  assert.match(checkPinWiring([['L+', 'GND'], ['L-', 'P0']], ['led'], true).msg, /al revés/);
-  assert.match(checkPinWiring([['L+', '3V'], ['L-', 'GND']], ['led'], true).msg, /siempre/);
-  assert.match(checkPinWiring([['L+', 'P0'], ['L-', 'P1']], ['led'], true).msg, /GND/);
-  const sensorOk = [...led, ['SV', '3V'], ['SG', 'GND'], ['SO', 'P1']];
-  assert.equal(checkPinWiring(sensorOk, ['led', 'sensor'], true).ok, true);
-  assert.equal(checkPinWiring([...led, ['SV', 'GND'], ['SG', '3V'], ['SO', 'P1']], ['led', 'sensor'], true).danger, true);
-  assert.match(checkPinWiring([...led, ['SV', '3V'], ['SO', 'P1']], ['led', 'sensor'], true).msg, /tierra/);
-  assert.match(checkPinWiring([...led, ['SV', '3V'], ['SG', 'GND'], ['SO', 'P2']], ['led', 'sensor'], true).msg, /P1/);
+  assert.equal(checkPinWiring(led, ['led'], true, { led: '100' }).ok, true);
+  assert.equal(checkPinWiring(led, ['led'], false, { led: '100' }).ok, false);
+  assert.match(checkPinWiring(led, ['led'], true, { led: '10' }).msg, /100 Ω/);
+  assert.match(checkPinWiring(led, ['led'], true, { led: '10k' }).msg, /casi no pasa/);
+  assert.match(checkPinWiring([['L+', 'GND'], ['L-', 'P0']], ['led'], true, { led: '100' }).msg, /al revés/);
+  assert.match(checkPinWiring([['L+', '3V'], ['L-', 'GND']], ['led'], true, { led: '100' }).msg, /siempre/);
+  assert.match(checkPinWiring([['L+', 'P0'], ['L-', 'P1']], ['led'], true, { led: '100' }).msg, /GND/);
+  const two = [...led, ['V+', 'P1'], ['V-', 'GND']];
+  assert.equal(checkPinWiring(two, ['led', 'led2'], true, { led: '100', led2: '10' }).ok, true);
+  assert.match(checkPinWiring(two, ['led', 'led2'], true, { led: '100', led2: '100' }).msg, /verde/);
+  assert.match(checkPinWiring([...led, ['V+', 'P0'], ['V-', 'GND']], ['led', 'led2'], true, { led: '100', led2: '10' }).msg, /P1/);
 });
 
 const mlRun = (p, ids) => {
