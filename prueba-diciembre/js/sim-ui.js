@@ -613,6 +613,7 @@ export function renderPinwire(p, ctx, { verdict }) {
    ENTRENAR UN MODELO DE IA
    ====================================================================== */
 export function renderMltrain(p, ctx, { verdict }) {
+  /* Estudio de IA (estilo moderno): Datos → Entrenar → Probar. Misma lógica y misma corrección que antes. */
   const assign = {};
   const reserve = p.reserve || {};
   const all = [...p.pool, ...Object.values(reserve).flat()];
@@ -621,106 +622,159 @@ export function renderMltrain(p, ctx, { verdict }) {
   for (const [c, ids] of Object.entries(p.preset || {})) ids.forEach((id) => { assign[id] = Number(c); });
   if (ctx.done) all.forEach((it) => { visible.add(it.id); if (it.cat !== null && it.cat !== undefined) assign[it.id] = it.cat; });
   const shown = () => all.filter((it) => visible.has(it.id));
-  const balanceBox = h('div', { class: 'apec-ml-balance', 'aria-live': 'polite' });
   const counts = () => p.classes.map((_, ci) => shown().filter((it) => assign[it.id] === ci).length);
   const biased = () => { const c = counts(); const mn = Math.min(...c); const mx = Math.max(...c); return mn === 0 || mx / mn >= 2; };
-  const drawBalance = () => {
-    const c = counts(); const mx = Math.max(1, ...c); const mn = Math.min(...c);
-    const big = p.classes[c.indexOf(Math.max(...c))]; const small = p.classes[c.indexOf(mn)];
-    const bad = biased();
-    balanceBox.className = `apec-ml-balance ${bad ? 'bad' : 'ok'}`;
-    balanceBox.replaceChildren(h('div', { class: 'apec-ml-head' }, '⚖️ Balance de los datos'),
-      ...p.classes.map((cl, ci) => h('div', { class: 'apec-ml-barrow' }, h('span', {}, `${cl.icon} ${cl.name}`), h('span', { class: 'apec-ml-track' }, h('i', { style: `width:${(c[ci] / mx) * 100}%` })), h('b', {}, String(c[ci])))),
-      h('p', { class: 'apec-ml-balance-msg' }, c.every((x) => x === 0) ? 'Todavía no hay ejemplos.'
-        : bad ? `⚠️ Sesgo: hay ${mn === 0 ? 'una clase sin ejemplos' : `${Math.max(...c)} de ${big.name} y solo ${mn} de ${small.name}`}. El modelo va a tender a decir "${big.name}".`
-          : '✅ Las clases están balanceadas.'));
-  };
-  const requestBox = p.reserve ? h('div', { class: 'apec-ml-request' }) : null;
-  const drawRequest = () => {
-    if (!requestBox) return;
-    requestBox.replaceChildren(h('div', { class: 'apec-ml-head' }, '📷 Pedir más imágenes'),
-      h('p', { class: 'apec-muted' }, '¿Qué tipo de imágenes le faltan al modelo? Pide las que necesites: van a llegar sin etiqueta.'),
-      h('div', { class: 'apec-cl-opts' }, p.classes.map((cl, ci) => {
-        const left = (reserve[ci] || []).filter((it) => !visible.has(it.id)).length;
-        return h('button', { type: 'button', class: 'sqlc-btn', disabled: left ? null : true, onclick: () => {
-          const next = (reserve[ci] || []).filter((it) => !visible.has(it.id)).slice(0, 2);
-          next.forEach((it) => visible.add(it.id));
-          requests.push(ci);
-          const c = counts();
-          const already = c[ci] >= Math.max(...c);
-          trainMsg.textContent = already
-            ? `📷 Llegaron ${next.length} fotos de la clase ${cl.name}. Ojo: ya tenías más fotos de ${cl.name} que de las otras clases; si las agregas, el sesgo aumenta.`
-            : `📷 Llegaron ${next.length} fotos de la clase ${cl.name}. Etiquétalas y vuelve a entrenar.`;
-          draw();
-        } }, `${cl.icon} Pedir fotos de ${cl.name.toLowerCase()} (${left})`);
-      })));
-  };
+  const tone = (ci) => `mlx-c${ci % 4}`;
   let model = null;
   let stale = true;
-  const poolBox = h('div', { class: 'apec-ml-pool' });
-  const classBox = h('div', { class: 'apec-ml-classes' });
-  const trainBar = h('div', { class: 'apec-ml-bar' }, h('i', {}));
-  const trainMsg = h('p', { class: 'apec-muted', 'aria-live': 'polite' }, 'Todavía no entrenaste el modelo.');
-  const testBox = h('div', { class: 'apec-ml-tests' });
-  const resultBox = h('div', { class: 'apec-ml-results', 'aria-live': 'polite' });
-  const markStale = () => { if (model) { stale = true; trainMsg.textContent = '⚠️ Cambiaste los ejemplos: vuelve a entrenar el modelo.'; } };
-  const draw = () => {
-    poolBox.replaceChildren(h('div', { class: 'apec-ml-head' }, '📦 Ejemplos sin etiquetar'), ...shown().filter((it) => assign[it.id] === undefined).map((it) => h('div', { class: 'apec-ml-tile' },
-      h('span', { class: 'apec-ml-emoji', 'aria-hidden': 'true' }, it.emoji), h('small', {}, it.name),
-      h('div', { class: 'apec-ml-send' }, p.classes.map((c, ci) => h('button', { type: 'button', class: 'apec-pill', title: `Agregar a ${c.name}`, 'aria-label': `Agregar ${it.name} a ${c.name}`, onclick: () => { assign[it.id] = ci; markStale(); draw(); } }, `${c.icon} ${c.name}`))))));
-    if (!shown().some((it) => assign[it.id] === undefined)) poolBox.append(h('p', { class: 'apec-muted' }, p.reserve ? 'No hay fotos sin etiquetar. Si le faltan datos al modelo, pide más imágenes.' : 'No quedan ejemplos sin etiquetar.'));
+  let tested = false;
+  let selected = null;
+
+  /* ---- pasos ---- */
+  const stepper = h('ol', { class: 'mlx-steps', 'aria-label': 'Pasos del entrenamiento' });
+  const drawSteps = () => {
+    const c = counts();
+    const st = [
+      ['Datos', c.every((x) => x > 0) && !shown().some((it) => assign[it.id] === undefined)],
+      ['Balance', !biased()],
+      ['Entrenar', Boolean(model) && !stale],
+      ['Probar', tested && Boolean(model) && !stale],
+    ];
+    const active = st.findIndex(([, ok]) => !ok);
+    stepper.replaceChildren(...st.map(([name, ok], i) => h('li', { class: `mlx-step ${ok ? 'done' : ''} ${i === active ? 'now' : ''}` },
+      h('span', { class: 'mlx-step-dot', 'aria-hidden': 'true' }, ok ? '✓' : String(i + 1)), h('span', {}, name))));
+  };
+
+  /* ---- columna 1: datos ---- */
+  const trainMsg = h('p', { class: 'mlx-msg', 'aria-live': 'polite' }, 'Todavía no entrenaste el modelo.');
+  const markStale = () => { if (model) { stale = true; trainMsg.textContent = '⚠️ Cambiaste los ejemplos: vuelve a entrenar el modelo.'; trainCard.classList.add('stale'); } };
+  const poolBox = h('div', { class: 'mlx-card mlx-pool' });
+  const classBox = h('div', { class: 'mlx-classes' });
+  const request = (ci) => {
+    const cl = p.classes[ci];
+    const next = (reserve[ci] || []).filter((it) => !visible.has(it.id)).slice(0, 2);
+    next.forEach((it) => visible.add(it.id));
+    requests.push(ci);
+    const c = counts();
+    trainMsg.textContent = c[ci] >= Math.max(...c)
+      ? `📷 Llegaron ${next.length} fotos de ${cl.name.toLowerCase()}. Ojo: ya tenías más fotos de ${cl.name.toLowerCase()} que de las otras clases; si las agregas, el sesgo aumenta.`
+      : `📷 Llegaron ${next.length} fotos de ${cl.name.toLowerCase()}. Están en «Sin etiquetar»: etiquétalas y vuelve a entrenar.`;
+    draw();
+  };
+  const drawData = () => {
+    const pending = shown().filter((it) => assign[it.id] === undefined);
+    poolBox.hidden = !pending.length;
+    poolBox.replaceChildren(
+      h('div', { class: 'mlx-card-head' }, h('span', { class: 'mlx-title' }, '📥 Sin etiquetar'), h('span', { class: 'mlx-badge warn' }, String(pending.length))),
+      h('p', { class: 'mlx-hint' }, 'Elige a qué clase pertenece cada foto.'),
+      h('div', { class: 'mlx-pending' }, pending.map((it) => h('div', { class: 'mlx-pend' },
+        h('span', { class: 'mlx-thumb big', 'aria-hidden': 'true' }, it.emoji), h('span', { class: 'mlx-pend-name' }, it.name),
+        h('div', { class: 'mlx-pend-actions' }, p.classes.map((c, ci) => h('button', { type: 'button', class: `mlx-assign ${tone(ci)}`, 'aria-label': `Etiquetar ${it.name} como ${c.name}`, onclick: () => { assign[it.id] = ci; markStale(); draw(); } }, `${c.icon} ${c.name}`)))))));
     classBox.replaceChildren(...p.classes.map((c, ci) => {
       const items = shown().filter((it) => assign[it.id] === ci);
-      return h('div', { class: 'apec-ml-class' }, h('div', { class: 'apec-ml-head' }, `${c.icon} ${c.name}`, h('span', { class: 'apec-ml-count' }, `${items.length} ejemplo${items.length === 1 ? '' : 's'}`)),
-        h('div', { class: 'apec-ml-chips' }, items.map((it) => h('button', { type: 'button', class: 'apec-ml-chip', title: 'Quitar de esta clase', 'aria-label': `Quitar ${it.name} de ${c.name}`, onclick: () => { delete assign[it.id]; markStale(); draw(); } }, `${it.emoji} ${it.name} ✕`))),
-        !items.length ? h('small', { class: 'apec-muted' }, 'Sin ejemplos todavía.') : null);
+      const left = p.reserve ? (reserve[ci] || []).filter((it) => !visible.has(it.id)).length : 0;
+      return h('div', { class: `mlx-card mlx-class ${tone(ci)}` },
+        h('div', { class: 'mlx-card-head' }, h('span', { class: 'mlx-title' }, h('span', { class: 'mlx-swatch', 'aria-hidden': 'true' }), `${c.icon} ${c.name}`),
+          h('span', { class: 'mlx-badge' }, `${items.length} foto${items.length === 1 ? '' : 's'}`)),
+        items.length
+          ? h('div', { class: 'mlx-grid' }, items.map((it) => h('button', { type: 'button', class: 'mlx-sample', title: `${it.name} · tocar para quitar`, 'aria-label': `Quitar ${it.name} de ${c.name}`, onclick: () => { delete assign[it.id]; markStale(); draw(); } },
+            h('span', { class: 'mlx-thumb', 'aria-hidden': 'true' }, it.emoji), h('span', { class: 'mlx-sample-name' }, it.name), h('span', { class: 'mlx-x', 'aria-hidden': 'true' }, '✕'))))
+          : h('p', { class: 'mlx-empty' }, 'Sin fotos todavía.'),
+        p.reserve ? h('button', { type: 'button', class: 'mlx-request', disabled: left ? null : true, onclick: () => request(ci) },
+          h('span', { 'aria-hidden': 'true' }, '📷'), ` Pedir fotos de ${c.name.toLowerCase()}`, h('span', { class: 'mlx-left' }, left ? `quedan ${left}` : 'no quedan')) : null);
     }));
-    drawBalance();
-    drawRequest();
   };
+
+  /* ---- columna 2: balance y entrenamiento ---- */
+  const balanceBox = h('div', { class: 'mlx-card mlx-balance', 'aria-live': 'polite' });
+  const drawBalance = () => {
+    const c = counts(); const total = c.reduce((a, b) => a + b, 0); const mn = Math.min(...c);
+    const big = p.classes[c.indexOf(Math.max(...c))]; const small = p.classes[c.indexOf(mn)];
+    const bad = biased();
+    balanceBox.className = `mlx-card mlx-balance ${bad ? 'bad' : 'ok'}`;
+    balanceBox.replaceChildren(
+      h('div', { class: 'mlx-card-head' }, h('span', { class: 'mlx-title' }, '⚖️ Balance de los datos'), h('span', { class: `mlx-badge ${bad ? 'warn' : 'good'}` }, total ? (bad ? 'Con sesgo' : 'Balanceado') : '—')),
+      h('div', { class: 'mlx-stack', role: 'img', 'aria-label': p.classes.map((cl, ci) => `${cl.name} ${c[ci]}`).join(', ') },
+        ...p.classes.map((cl, ci) => (c[ci] ? h('span', { class: tone(ci), style: `flex:${c[ci]}` }, String(c[ci])) : null))),
+      h('div', { class: 'mlx-legend' }, p.classes.map((cl, ci) => h('span', { class: tone(ci) }, h('i', { 'aria-hidden': 'true' }), `${cl.name} ${total ? Math.round((c[ci] / total) * 100) : 0} %`))),
+      h('p', { class: 'mlx-balance-msg' }, !total ? 'Todavía no hay ejemplos.'
+        : bad ? `Hay ${mn === 0 ? `una clase sin fotos (${small.name})` : `${Math.max(...c)} fotos de ${big.name.toLowerCase()} y solo ${mn} de ${small.name.toLowerCase()}`}. El modelo va a tender a decir «${big.name}».`
+          : 'Las clases tienen una cantidad parecida de fotos.'));
+  };
+  const R = 30; const CIRC = 2 * Math.PI * R;
+  const ringArc = svgEl('circle', { class: 'mlx-ring-arc', cx: 36, cy: 36, r: R, 'stroke-dasharray': CIRC.toFixed(1), 'stroke-dashoffset': CIRC.toFixed(1) });
+  const ringSvg = svgEl('svg', { viewBox: '0 0 72 72' });
+  ringSvg.append(svgEl('circle', { class: 'mlx-ring-bg', cx: 36, cy: 36, r: R }), ringArc);
+  const ringTxt = h('span', { class: 'mlx-ring-txt' }, '0/10');
+  const ring = h('div', { class: 'mlx-ring', 'aria-hidden': 'true' }, ringSvg, ringTxt);
+  const setRing = (e) => { ringArc.setAttribute('stroke-dashoffset', (CIRC * (1 - e / 10)).toFixed(1)); ringTxt.textContent = `${e}/10`; };
   const examples = () => shown().filter((it) => assign[it.id] !== undefined).map((it) => ({ f: it.f, cat: assign[it.id], item: it }));
-  const bars = (res) => h('div', { class: 'apec-ml-bars' }, p.classes.map((c, ci) => h('div', { class: `apec-ml-barrow ${ci === res.best ? 'best' : ''}` },
-    h('span', {}, `${c.icon} ${c.name}`), h('span', { class: 'apec-ml-track' }, h('i', { style: `width:${res.pct[ci]}%` })), h('b', {}, `${res.pct[ci]} %`))));
-  const train = h('button', { type: 'button', class: 'sqlc-btn sqlc-btn-primary', onclick: async () => {
+  const train = h('button', { type: 'button', class: 'mlx-train', onclick: async () => {
     const ex = examples();
     const empty = p.classes.filter((_, ci) => !ex.some((e) => e.cat === ci));
-    if (empty.length) { trainMsg.textContent = `No se puede entrenar: la clase ${empty.map((c) => c.name).join(' y ')} no tiene ejemplos.`; return; }
-    train.disabled = true;
-    const fill = trainBar.querySelector('i');
-    for (let e = 1; e <= 10; e++) { fill.style.width = `${e * 10}%`; trainMsg.textContent = `🧠 Entrenando… época ${e} de 10`; await new Promise((r) => setTimeout(r, 90)); }
+    if (empty.length) { trainMsg.textContent = `No se puede entrenar: la clase ${empty.map((c) => c.name).join(' y ')} no tiene fotos.`; return; }
+    train.disabled = true; trainCard.classList.add('busy'); trainCard.classList.remove('stale', 'ready');
+    for (let e = 1; e <= 10; e++) { setRing(e); trainMsg.textContent = `🧠 Entrenando… época ${e} de 10`; await new Promise((r) => setTimeout(r, 90)); }
     model = trainModel(ex, p.classes.length, p.model || {});
-    stale = false;
-    train.disabled = false;
-    trainMsg.textContent = `✔ Modelo entrenado con ${ex.length} ejemplos (${p.classes.map((c, ci) => `${c.name}: ${ex.filter((x) => x.cat === ci).length}`).join(', ')}). Ahora pruébalo.`;
+    stale = false; tested = false;
+    train.disabled = false; trainCard.classList.remove('busy'); trainCard.classList.add('ready');
+    trainMsg.textContent = `✔ Modelo entrenado con ${ex.length} fotos (${p.classes.map((c, ci) => `${c.name.toLowerCase()}: ${ex.filter((x) => x.cat === ci).length}`).join(', ')}). Ahora pruébalo.`;
     resultBox.replaceChildren();
-  } }, '🧠 Entrenar modelo');
-  const testHead = h('div', { class: 'apec-ml-head' }, '🔍 Probar con objetos nuevos');
-  testBox.replaceChildren(testHead, h('div', { class: 'apec-ml-testrow' }, p.test.map((t) => h('button', { type: 'button', class: 'apec-ml-tile test', onclick: () => {
-    if (!model) { resultBox.replaceChildren(h('p', {}, 'Primero entrena el modelo.')); return; }
+    drawSteps(); drawPreview();
+  } }, h('span', { 'aria-hidden': 'true' }, '🧠'), ' Entrenar modelo');
+  const trainCard = h('div', { class: 'mlx-card mlx-trainer' },
+    h('div', { class: 'mlx-card-head' }, h('span', { class: 'mlx-title' }, '⚙️ Entrenamiento')),
+    h('div', { class: 'mlx-train-row' }, ring, train), trainMsg);
+
+  /* ---- columna 3: probar ---- */
+  const preview = h('div', { class: 'mlx-preview', 'aria-live': 'polite' });
+  const resultBox = h('div', { class: 'mlx-results', 'aria-live': 'polite' });
+  const meter = (res) => h('div', { class: 'mlx-meters' }, p.classes.map((c, ci) => h('div', { class: `mlx-meter ${tone(ci)} ${ci === res.best ? 'best' : ''}` },
+    h('div', { class: 'mlx-meter-top' }, h('span', {}, `${c.icon} ${c.name}`), h('b', {}, `${res.pct[ci]} %`)),
+    h('div', { class: 'mlx-meter-track' }, h('i', { style: `width:${res.pct[ci]}%` }), h('span', { class: 'mlx-goal', style: `left:${p.minConf}%`, title: `Meta: ${p.minConf} %` })))));
+  const drawPreview = () => {
+    if (!selected) { preview.replaceChildren(h('div', { class: 'mlx-cam idle' }, h('span', { class: 'mlx-cam-emoji', 'aria-hidden': 'true' }, '📷'), h('small', {}, 'Elige un animal de abajo para probar el modelo'))); return; }
+    const t = selected;
+    if (!model) { preview.replaceChildren(h('div', { class: 'mlx-cam' }, h('span', { class: 'mlx-cam-emoji', 'aria-hidden': 'true' }, t.emoji), h('small', {}, t.name)), h('p', { class: 'mlx-hint' }, 'Primero entrena el modelo.')); return; }
     const r = model.predict(t.f);
-    resultBox.replaceChildren(h('p', {}, h('b', {}, `${t.emoji} ${t.name}: `), `el modelo dice ${p.classes[r.best].icon} ${p.classes[r.best].name} con ${r.conf} % de confianza${stale ? ' (modelo viejo: vuelve a entrenar)' : ''}.`), bars(r));
-  } }, h('span', { class: 'apec-ml-emoji', 'aria-hidden': 'true' }, t.emoji), h('small', {}, t.name)))));
-  const check = h('button', { type: 'button', class: 'sqlc-btn sqlc-btn-success', onclick: () => {
+    tested = true;
+    preview.replaceChildren(
+      h('div', { class: `mlx-cam scan ${tone(r.best)}` }, h('span', { class: 'mlx-cam-emoji', 'aria-hidden': 'true' }, t.emoji), h('small', {}, t.name)),
+      h('p', { class: 'mlx-verdict' }, 'El modelo dice ', h('b', { class: tone(r.best) }, `${p.classes[r.best].icon} ${p.classes[r.best].name}`), ` con ${r.conf} % de confianza.`, stale ? h('span', { class: 'mlx-stale' }, ' Modelo viejo: vuelve a entrenar.') : null),
+      meter(r));
+    drawSteps();
+  };
+  const picker = h('div', { class: 'mlx-picker', role: 'listbox', 'aria-label': 'Animales nuevos para probar' });
+  const drawPicker = () => picker.replaceChildren(...p.test.map((t) => h('button', { type: 'button', role: 'option', 'aria-selected': String(selected === t), class: `mlx-pick ${selected === t ? 'on' : ''}`, onclick: () => { selected = t; drawPicker(); drawPreview(); } },
+    h('span', { class: 'mlx-thumb', 'aria-hidden': 'true' }, t.emoji), h('small', {}, t.name))));
+  const check = h('button', { type: 'button', class: 'sqlc-btn sqlc-btn-success mlx-check', onclick: () => {
     if (!model || stale) { verdict(ctx, false, 'Primero entrena el modelo con los ejemplos actuales.'); return; }
+    tested = true; drawSteps();
     const rows = p.test.map((t) => ({ t, r: model.predict(t.f) }));
-    resultBox.replaceChildren(h('p', {}, h('b', {}, 'Prueba con todos los objetos nuevos:')), ...rows.map(({ t, r }) => h('div', { class: `apec-ml-line ${r.best === t.cat && r.conf >= p.minConf ? 'ok' : 'bad'}` },
-      `${t.emoji} ${t.name} → ${p.classes[r.best].icon} ${p.classes[r.best].name} (${r.conf} %) ${r.best === t.cat ? (r.conf >= p.minConf ? '✔' : '· acierta pero con poca confianza') : '✖ se equivoca'}`)));
+    resultBox.replaceChildren(h('div', { class: 'mlx-card-head' }, h('span', { class: 'mlx-title' }, '📋 Prueba con todos los animales nuevos')),
+      ...rows.map(({ t, r }) => { const good = r.best === t.cat && r.conf >= p.minConf; return h('div', { class: `mlx-row ${good ? 'ok' : 'bad'}` },
+        h('span', { class: 'mlx-thumb', 'aria-hidden': 'true' }, t.emoji), h('span', { class: 'mlx-row-name' }, t.name),
+        h('span', { class: `mlx-tag ${tone(r.best)}` }, `${p.classes[r.best].icon} ${p.classes[r.best].name} · ${r.conf} %`),
+        h('span', { class: 'mlx-row-st' }, r.best === t.cat ? (r.conf >= p.minConf ? '✔' : '⚠ poca confianza') : '✖ se equivoca')); }));
     const wrong = rows.filter(({ t, r }) => r.best !== t.cat).length;
     const low = rows.filter(({ t, r }) => r.best === t.cat && r.conf < p.minConf).length;
     const mislabeled = examples().filter((e) => e.item.cat !== e.cat);
     if (p.grade) { verdict(ctx, null, '', { rows: rows.map(({ t, r }) => ({ cat: t.cat, best: r.best, conf: r.conf })), counts: counts(), biased: biased(), requests: [...requests], mislabeled: mislabeled.length }); return; }
-    const biasHint = p.reserve && biased() ? ' Mira el medidor de balance: ¿de qué clase tiene pocas imágenes? Pide más de ese tipo.' : '';
-    if (wrong) { verdict(ctx, false, `El modelo se equivoca con ${wrong} objeto${wrong === 1 ? '' : 's'}. ${p.fail}${biasHint}`); return; }
+    const biasHint = p.reserve && biased() ? ' Mira el balance: ¿de qué clase hay pocas fotos? Pide más de ese tipo.' : '';
+    if (wrong) { verdict(ctx, false, `El modelo se equivoca con ${wrong} animal${wrong === 1 ? '' : 'es'}. ${p.fail}${biasHint}`); return; }
     if (low) { verdict(ctx, false, `Acierta, pero con menos de ${p.minConf} % de confianza. ${p.lowConf}${biasHint}`); return; }
-    if (mislabeled.length) { verdict(ctx, false, `La prueba salió bien, pero hay ejemplos en la clase equivocada (${mislabeled.map((e) => e.item.name).join(', ')}). Con otros objetos el modelo se va a confundir: sácalos o muévelos.`); return; }
+    if (mislabeled.length) { verdict(ctx, false, `La prueba salió bien, pero hay fotos en la clase equivocada (${mislabeled.map((e) => e.item.name).join(', ')}). Sácalas o muévelas.`); return; }
     verdict(ctx, true, '');
-  } }, `✔ Comprobar (meta: ${p.minConf} % o más)`);
-  draw();
-  ctx.work.append(h('ol', { class: 'apec-ml-steps' }, h('li', {}, 'Clases'), h('li', {}, 'Ejemplos'), h('li', {}, 'Entrenar'), h('li', {}, 'Probar')),
-    h('div', { class: 'apec-sim-grid2 apec-ml-layout' },
-      h('div', { class: 'apec-sim-col' }, requestBox, poolBox),
-      h('div', { class: 'apec-sim-col' }, balanceBox, classBox, h('div', { class: 'apec-sim-actions' }, train, trainBar), trainMsg, testBox, resultBox)));
-  testHead.append(check);
+  } }, `✔ Comprobar · meta ${p.minConf} %`);
+
+  const draw = () => { drawData(); drawBalance(); drawSteps(); if (selected) drawPreview(); };
+  draw(); drawPicker(); drawPreview();
+  const col = (n, title, sub, ...kids) => h('section', { class: 'mlx-col' }, h('header', { class: 'mlx-col-head' }, h('span', { class: 'mlx-col-n' }, String(n)), h('div', {}, h('b', {}, title), h('small', {}, sub))), ...kids);
+  ctx.work.append(h('div', { class: 'mlx' }, stepper,
+    h('div', { class: 'mlx-flow' },
+      col(1, 'Datos', 'Fotos etiquetadas por clase', poolBox, classBox),
+      col(2, 'Entrenar', 'Revisa el balance y entrena', balanceBox, trainCard),
+      col(3, 'Probar', 'Animales que el modelo nunca vio', h('div', { class: 'mlx-card mlx-tester' }, preview, picker, check), resultBox))));
 }
 
 /* ======================================================================
