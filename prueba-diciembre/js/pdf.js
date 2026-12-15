@@ -1,5 +1,5 @@
 // PDF de la Prueba APE · Diciembre (jsPDF 2.5.1 desde cdnjs).
-import { ROUTES, POINTS } from './exam-content.js';
+import { ROUTES, POINTS, DIAG_TOPICS } from './exam-content.js';
 
 const JSPDF_URL = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
 let loading = null;
@@ -92,8 +92,10 @@ export async function downloadExamPdf({ st, exam, score, control }) {
   }
 
   section('Cómo trabajó (registro del proceso)');
-  para(`Activación (sin nota): ${st.activation?.right ?? 0} de 3 · ruta sugerida: ${ROUTES[st.activation?.suggested]?.name || '-'}.`);
-  para(st.routeLog.length > 1 ? `Cambios de ruta: ${st.routeLog.slice(1).map((c) => `${ROUTES[c.from].name} -> ${ROUTES[c.to].name} (${c.why}, ${fmtDate(c.at)})`).join('; ')}.` : 'No cambió de ruta.');
+  { const a = st.activation || {}; const bt = a.byTopic || {};
+    para(`Diagnóstico inicial (sin nota): ${a.right ?? 0} de ${a.total ?? 10} · ruta asignada: ${ROUTES[a.suggested]?.name || '-'} (0-4 Con guía, 5-7 Directo, 8-10 Desafío con al menos un acierto por tema).`);
+    para(`Por tema: ${Object.entries(DIAG_TOPICS).map(([k, t]) => `${t} ${bt[k] ?? 0}/2`).join(' · ')}.`, { size: 9, col: C.muted, lh: 4.2 }); }
+  para(st.routeLog.length > 1 ? `Ajustes de ruta durante la prueba: ${st.routeLog.slice(1).map((c) => `${ROUTES[c.from].name} -> ${ROUTES[c.to].name} (${c.why}, ${fmtDate(c.at)})`).join('; ')}.` : 'La ruta no cambió durante la prueba.');
   para(`Salió de la pestaña de la prueba ${st.tabs.count} ${st.tabs.count === 1 ? 'vez' : 'veces'} (${durText(st.tabs.ms)} en total). Intentos de pegar código bloqueados: ${st.pastes}.`);
   para(`Código de control: ${control}. El último dígito es 1 si en el integrador apareció una variable que solo un asistente de IA leería en la página. Es un indicio para conversar, no una prueba, y no resta puntos.`, { size: 8.5, col: C.muted, lh: 4 });
   para('Las rutas (Con guía, Directo, Desafío) tienen los mismos ejercicios, criterios y nota: usar pistas, ejemplos o una ruta con más guía no resta puntos. En cada ejercicio vale la mejor verificación.', { size: 8.5, col: C.muted, lh: 4 });

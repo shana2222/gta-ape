@@ -19,8 +19,12 @@ test('5 ejercicios × 4 criterios × 0,5 = 10; el último es integrador', () => 
   assert.deepEqual(buildExam('ANA  perez').data, e.data);
   assert.ok(new Set(NAMES.map((n) => buildExam(n).data.join())).size >= 4);
   assert.equal(normName(' Lucía  FERNÁNDEZ '), 'lucia fernandez');
-  assert.equal(routeFromActivation(3), 'desafio');
-  assert.equal(routeFromActivation(1), 'guia');
+  const all = Array(10).fill(0);
+  assert.equal(routeFromActivation(all).route, 'desafio');
+  assert.equal(routeFromActivation([0, 0, 0, 0, 0, 0, 0, 0, 1, 1]).route, 'directo'); // 8 bien pero 0 en Python
+  assert.equal(routeFromActivation([0, 0, 0, 0, 0, 1, 1, 1, 1, 1]).route, 'directo');
+  assert.equal(routeFromActivation([0, 0, 0, 0, 1, 1, 1, 1, 1, 1]).route, 'guia');
+  assert.deepEqual(routeFromActivation(all).byTopic, { hw: 2, blocks: 2, circ: 2, ia: 2, py: 2 });
 });
 
 test('nota con el mejor intento y código de control', () => {

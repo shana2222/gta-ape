@@ -11,6 +11,7 @@ html, body { margin: 0; background: #0d1117; }
 @media (max-width: 640px) { .apex-form { grid-template-columns: 1fr; } }
 .apex-q { display: grid; gap: 6px; padding: 10px 0; border-top: 1px dashed var(--c-border); }
 .apex-q p { margin: 0; }
+.apex-q-code { margin: 0; padding: 8px 12px; border-radius: 8px; background: #1e1e1e; color: #d4d4d4; font: 14px/1.45 ui-monospace, Consolas, monospace; overflow-x: auto; }
 .apex-routes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 @media (max-width: 760px) { .apex-routes { grid-template-columns: 1fr; } }
 .apex-route { display: grid; gap: 6px; justify-items: start; text-align: left; padding: 14px; border-radius: 14px; border: 2px solid var(--c-border); background: var(--c-panel-2); color: var(--c-text); cursor: pointer; font: inherit; }

@@ -1,6 +1,6 @@
 // Prueba APE · Diciembre — página independiente del juego.
 // Inicio → activación (sin nota) → ruta → 5 ejercicios (4 criterios de 0,5 c/u) → entrega y PDF.
-import { buildExam, ACTIVATION, ROUTES, ROUTE_KEYS, routeFromActivation, examScore, controlCode, normName, POINTS } from './exam-content.js';
+import { buildExam, ACTIVATION, DIAG_TOPICS, ROUTES, ROUTE_KEYS, routeFromActivation, examScore, controlCode, normName, POINTS } from './exam-content.js';
 import { renderMbsim, renderPorts, renderPinwire, renderMltrain } from './sim-ui.js';
 import { Interpreter, PyError } from './python-mini.js';
 
@@ -45,12 +45,12 @@ function askConfirm(message, { okText = 'Sí', cancelText = 'Cancelar' } = {}) {
   return new Promise((resolve) => {
     const cancel = h('button', { type: 'button', class: 'sqlc-btn' }, cancelText);
     const ok = h('button', { type: 'button', class: 'sqlc-btn sqlc-btn-primary' }, okText);
-    const box = h('div', { class: 'sqlc-confirm', role: 'alertdialog', 'aria-modal': 'true' }, h('div', { class: 'sqlc-confirm-card' }, h('p', {}, message), h('div', { class: 'sqlc-confirm-actions' }, cancel, ok)));
+    const box = h('div', { class: 'sqlc-confirm', role: 'alertdialog', 'aria-modal': 'true' }, h('div', { class: 'sqlc-confirm-card' }, h('p', {}, message), h('div', { class: 'sqlc-confirm-actions' }, cancelText ? cancel : null, ok)));
     const finish = (v) => { box.remove(); resolve(v); };
     cancel.addEventListener('click', () => finish(false)); ok.addEventListener('click', () => finish(true));
     box.addEventListener('keydown', (e) => { if (e.key === 'Escape') finish(false); });
     ui.root.append(box);
-    setTimeout(() => cancel.focus(), 20);
+    setTimeout(() => (cancelText ? cancel : ok).focus(), 20);
   });
 }
 function applyTheme() { const t = load(KEY_THEME, null); if (t) ui.root.setAttribute('data-theme', t); else ui.root.removeAttribute('data-theme'); }
@@ -154,7 +154,7 @@ document.addEventListener('visibilitychange', () => {
 function buildUi() {
   const root = h('div', { class: 'apec-root apex-root', id: 'apex-root', 'aria-labelledby': 'apex-title' });
   const subtitle = h('div', { class: 'apec-subtitle' });
-  const routeBtn = h('button', { type: 'button', class: 'sqlc-chip', title: 'Cambiar de ruta', onclick: () => { if (st.route && !st.finishedAt) { runLeave(); view = 'route'; render(); } } });
+  const routeBtn = h('span', { class: 'sqlc-chip', title: 'Ruta asignada por el diagnóstico inicial' });
   const header = h('header', { class: 'apec-header' },
     h('div', { class: 'apec-brand' }, h('span', { class: 'apec-logo', 'aria-hidden': 'true' }, '📝'), h('div', { class: 'apec-brand-text' }, h('h1', { id: 'apex-title', class: 'apec-title' }, 'Prueba APE · Diciembre'), subtitle)),
     h('div', { class: 'apec-header-actions' }, routeBtn, h('button', { type: 'button', class: 'sqlc-icon-btn', title: 'Tema claro u oscuro', 'aria-label': 'Cambiar tema claro u oscuro', onclick: toggleTheme }, '🌓')));
@@ -230,41 +230,41 @@ function renderStart() {
 function renderActivation() {
   const picks = [];
   const fb = h('p', { class: 'apec-feedback', role: 'status' });
+  const n = ACTIVATION.length;
   ui.body.append(h('div', { class: 'apex-card' },
-    h('div', { class: 'apec-kicker' }, 'Calentamiento · no lleva nota'), h('h2', {}, 'Tres preguntas rápidas'),
-    h('p', { class: 'apec-muted' }, 'Sirven para sugerirte una forma de hacer la prueba. Después eliges tú.'),
+    h('div', { class: 'apec-kicker' }, 'Diagnóstico inicial · no lleva nota'), h('h2', {}, `${n} preguntas para empezar`),
+    h('p', { class: 'apec-muted' }, 'Con tus respuestas se arma la forma en que vas a hacer la prueba. Responde lo que sabes, sin buscar: aquí no hay nota y equivocarte no te baja puntos.'),
     ...ACTIVATION.map((q, qi) => {
       const order = shuffle(q.options.map((_, i) => i));
       const row = h('div', { class: 'apec-cl-opts', role: 'radiogroup', 'aria-label': q.q });
       const draw = () => row.replaceChildren(...order.map((i) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(picks[qi] === i), class: `apec-pill ${picks[qi] === i ? 'on' : ''}`, onclick: () => { picks[qi] = i; draw(); } }, q.options[i])));
       draw();
-      return h('div', { class: 'apex-q' }, h('p', {}, h('b', {}, `${qi + 1}. `), q.q), row);
+      return h('div', { class: 'apex-q' }, h('p', {}, h('b', {}, `${qi + 1}. `), q.q), q.code ? h('pre', { class: 'apex-q-code' }, q.code) : null, row);
     }),
     fb, h('div', { class: 'apec-row' }, h('button', { type: 'button', class: 'sqlc-btn sqlc-btn-primary', onclick: () => {
-      if (ACTIVATION.some((_, i) => picks[i] === undefined)) { fb.className = 'apec-feedback fail'; fb.textContent = 'Responde las tres (si no sabes, elige la que te parezca).'; return; }
-      const right = ACTIVATION.filter((q, i) => picks[i] === q.answer).length;
-      st.activation = { answers: picks, right, suggested: routeFromActivation(right) }; persist();
+      const missing = ACTIVATION.map((_, i) => i).filter((i) => picks[i] === undefined);
+      if (missing.length) { fb.className = 'apec-feedback fail'; fb.textContent = `Te falta responder: ${missing.map((i) => i + 1).join(', ')}. Si no sabes, elige la que te parezca.`; return; }
+      const d = routeFromActivation(picks);
+      st.activation = { answers: picks, right: d.right, total: d.total, byTopic: d.byTopic, suggested: d.route, at: new Date().toISOString() };
+      setRoute(d.route, 'diagnóstico inicial');
       view = 'route'; render();
-    } }, 'Ver la ruta sugerida ▶'))));
+    } }, 'Terminar el diagnóstico ▶'))));
 }
 
 function renderRoute() {
-  const sug = st.activation?.suggested || 'directo';
-  const box = h('div', { class: 'apex-card' },
-    h('div', { class: 'apec-kicker' }, st.route ? 'Cambiar de ruta' : `Calentamiento: ${st.activation?.right ?? 0} de 3`),
-    h('h2', {}, '¿Cómo quieres hacer la prueba?'),
-    h('p', {}, 'Las tres rutas tienen ', h('b', {}, 'los mismos ejercicios, los mismos criterios y la misma nota'), '. Lo que cambia es cómo se presenta cada consigna. Puedes cambiar de ruta cuando quieras.'),
-    h('div', { class: 'apex-routes' }, ROUTE_KEYS.map((k) => h('button', { type: 'button', class: `apex-route ${(st.route || sug) === k ? 'on' : ''}`, 'aria-pressed': String((st.route || sug) === k), onclick: () => choose(k) },
-      h('span', { class: 'apex-route-icon', 'aria-hidden': 'true' }, ROUTES[k].icon), h('b', {}, ROUTES[k].name), h('small', {}, ROUTES[k].desc),
-      k === sug && !st.route ? h('span', { class: 'apex-sug' }, 'Sugerida para ti') : null, st.route === k ? h('span', { class: 'apex-sug' }, 'Tu ruta actual') : null))));
-  if (st.route) box.append(h('div', { class: 'apec-row' }, h('button', { type: 'button', class: 'sqlc-btn', onclick: () => { view = 'task'; render(); } }, '◀ Volver sin cambiar')));
-  ui.body.append(box);
+  const k = st.route;
+  ui.body.append(h('div', { class: 'apex-card' },
+    h('div', { class: 'apec-kicker' }, 'Resultado del diagnóstico'),
+    h('h2', {}, `Vas a hacer la prueba en la ruta ${ROUTES[k].icon} ${ROUTES[k].name}`),
+    h('p', {}, ROUTES[k].desc),
+    h('p', {}, 'Todas las rutas tienen ', h('b', {}, 'los mismos ejercicios, los mismos criterios y la misma nota'), '. Lo que cambia es cómo se presenta cada consigna.'),
+    h('p', { class: 'apec-muted' }, 'Si durante la prueba los ejercicios te salen muy fácil o te cuestan mucho, la ruta se ajusta sola y te avisa.'),
+    h('div', { class: 'apec-row' }, h('button', { type: 'button', class: 'sqlc-btn sqlc-btn-primary', onclick: () => { view = 'task'; render(); } }, 'Empezar la prueba ▶'))));
 }
 
-function choose(k, why = 'elección') {
+function setRoute(k, why) {
   if (st.route !== k) st.routeLog.push({ at: new Date().toISOString(), from: st.route, to: k, ex: st.route ? exam.exercises[st.current].id : null, why });
   st.route = k; persist();
-  view = 'task'; render();
 }
 
 /* ---------------- un ejercicio ---------------- */
@@ -316,7 +316,7 @@ function renderTask() {
   }
   const closeBtn = r.locked ? null : h('button', { type: 'button', class: 'sqlc-btn sqlc-btn-ghost', disabled: r.tries ? null : true, title: 'Cierra el ejercicio con tu mejor verificación', onclick: async () => {
     if (!(await askConfirm(`¿Cerrar el ejercicio ${e.n} con ${fmt(scoreOf(e.id))} de 2 puntos? Después no se puede volver a verificar.`, { okText: 'Cerrar ejercicio' }))) return;
-    r.locked = true; persist(); render();
+    r.locked = true; r.lockedAt = new Date().toISOString(); persist(); render(); offerTransition();
   } }, '🔒 Cerrar con este puntaje');
   const left = h('section', { class: 'apec-act-left' },
     h('div', { class: 'apec-kicker' }, `Ejercicio ${e.n} de 5 · ${e.topic}`),
@@ -375,7 +375,7 @@ function move(d) {
   st.current = Math.max(0, n); persist(); render();
 }
 
-/* criterio de transición: 2 ejercicios seguidos con 4/4 al primer intento y sin ayudas → ofrecer subir; 2 seguidos con 2/4 o menos, o con ayudas → ofrecer más guía */
+/* ajuste automático de ruta: 2 ejercicios seguidos con 4/4 al primer intento y sin ayudas → sube; 2 seguidos con 2/4 o menos, o con ayudas → más guía. No lo decide el estudiante. */
 async function offerTransition() {
   const closed = exam.exercises.map((e) => st.results[e.id]).filter((r) => r?.locked).sort((a, b) => String(a.lockedAt).localeCompare(String(b.lockedAt)));
   if (closed.length < 2 || closed.length < st.offers + 2) return;
@@ -387,8 +387,10 @@ async function offerTransition() {
   if (pts(a) === 4 && pts(b) === 4 && a.tries === 1 && b.tries === 1 && !used(a) && !used(b) && i < 2) { to = ROUTE_KEYS[i + 1]; why = 'Resolviste dos ejercicios completos al primer intento y sin ayudas.'; }
   else if (((pts(a) <= 2 && pts(b) <= 2) || (used(a) && used(b))) && i > 0) { to = ROUTE_KEYS[i - 1]; why = 'Los últimos dos ejercicios te costaron o usaste ayudas.'; }
   if (!to) return;
-  st.offers = closed.length; persist();
-  if (await askConfirm(`${why} ¿Quieres pasar a la ruta «${ROUTES[to].name}»? La nota no cambia; decides tú.`, { okText: `Pasar a ${ROUTES[to].name}`, cancelText: 'Seguir como estoy' })) choose(to, 'sugerencia aceptada');
+  st.offers = closed.length;
+  setRoute(to, i < ROUTE_KEYS.indexOf(to) ? 'ajuste automático: le fue muy bien' : 'ajuste automático: le costó');
+  await askConfirm(`${why} Desde ahora sigues en la ruta «${ROUTES[to].name}». La nota no cambia: los ejercicios y los criterios son los mismos.`, { okText: 'Entendido', cancelText: null });
+  render();
 }
 
 /* ---------------- entrega ---------------- */

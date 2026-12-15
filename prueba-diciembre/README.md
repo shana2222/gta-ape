@@ -22,9 +22,13 @@ Los dispositivos del ejercicio 1, el botón y el rango del dado y el umbral del 
 
 ## Adaptativa
 
-- **Calentamiento** de 3 preguntas (sin nota) que sugiere una ruta.
-- **Con guía** (pasos y ejemplo parecido de otro tema), **Directo** (consigna y pista opcional), **Desafío** (caso real y pregunta extra sin nota). Mismos ejercicios, criterios y nota; el estudiante elige y puede cambiar.
-- Si cierra 2 ejercicios seguidos con 4/4 al primer intento y sin ayudas, se le ofrece subir de ruta; si 2 seguidos le cuestan (2/4 o menos) o usa ayudas, se le ofrece más guía. Decide el estudiante.
+- **Diagnóstico inicial** de 10 preguntas (sin nota), 2 por tema: placas y periféricos, bloques, circuitos y LED, IA y Python. **La ruta sale del diagnóstico; el estudiante no la elige.**
+  - 0 a 4 aciertos → **Con guía** (pasos y ejemplo parecido de otro tema).
+  - 5 a 7 → **Directo** (consigna y pista opcional).
+  - 8 a 10, con al menos un acierto en cada tema → **Desafío** (caso real y pregunta extra sin nota). Si tiene 8 o más pero 0 en algún tema, va a Directo.
+- Mismos ejercicios, criterios y nota en las tres rutas.
+- **Ajuste automático:** si cierra 2 ejercicios seguidos con 4/4 al primer intento y sin ayudas, sube de ruta; si 2 seguidos le cuestan (2/4 o menos) o usa ayudas, pasa a una ruta con más guía. La app le avisa; no lo decide el estudiante.
+- El PDF muestra el diagnóstico total y por tema, la ruta asignada y los ajustes.
 - En cada ejercicio puede **explicar su solución por escrito** o marcar «lo explico oralmente». No suma ni resta.
 
 ## El PDF para CREA
