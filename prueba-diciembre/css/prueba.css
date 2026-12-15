@@ -192,3 +192,29 @@ html, body { margin: 0; background: #0d1117; }
 .mlx-row.ok .mlx-row-st { color: var(--c-success); }
 .mlx-row.bad .mlx-row-st { color: var(--c-fail); }
 @media (prefers-reduced-motion: reduce) { .mlx *, .mlx *::after { animation: none !important; transition: none !important; } }
+
+/* ====== Periféricos: entrada o salida ====== */
+.apec-ports-devices:has(.apex-dev-card) { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+.apex-dev-card { display: grid; gap: 6px; align-content: start; padding: 6px; border-radius: 14px; border: 1px solid var(--c-border); background: var(--c-panel); }
+.apex-dev-card.classified { border-color: var(--c-accent); }
+.apex-dev-card > .apec-dev { width: 100%; margin: 0; }
+.apex-io { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 3px; border-radius: 10px; background: var(--c-panel-2); }
+.apex-io-opt { min-height: 34px; border: 0; border-radius: 8px; background: transparent; color: var(--c-muted); font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
+.apex-io-opt:hover { color: var(--c-text); }
+.apex-io-opt.on { background: var(--c-panel); color: var(--c-text); box-shadow: 0 1px 3px rgb(0 0 0 / .15); outline: 2px solid var(--c-accent); }
+.apex-io-skip { font-size: 12px; color: var(--c-muted); text-align: center; padding: 8px 4px; }
+
+/* ====== Semáforo con programa ====== */
+.apex-semaforo .apex-blockly-sm { height: 300px; }
+.apex-res-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+@media (max-width: 760px) { .apex-res-row { grid-template-columns: 1fr; } }
+
+/* ====== Alarma de sesgo ====== */
+.mlx-alarm { grid-template-columns: minmax(0, 1.6fr) minmax(220px, 1fr); align-items: start; gap: 14px; }
+@media (max-width: 900px) { .mlx-alarm { grid-template-columns: 1fr; } }
+.mlx-alarm-code { display: grid; gap: 8px; min-width: 0; }
+.mlx-alarm .apec-editor-wrap { min-height: 220px; max-height: 260px; }
+.mlx-alarm-side { display: grid; gap: 10px; align-content: start; }
+.mlx-alarm-out { font-size: 13px; color: var(--c-muted); display: grid; gap: 6px; }
+.mlx-alarm-out pre { margin: 0; padding: 10px 12px; border-radius: 10px; background: #0d1117; color: #e6edf3; white-space: pre-wrap; font: 14px/1.45 ui-monospace, Consolas, monospace; }
+.mlx-alarm-out pre.apec-con-err { color: #ff9b9b; }

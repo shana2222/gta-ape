@@ -1,8 +1,8 @@
 // Prueba APE · Diciembre — 9no Ciencias de la Computación.
-// 5 ejercicios × 2 puntos = 10. Cada ejercicio tiene 4 criterios de 0,5 que se corrigen por separado.
-// El ejercicio 5 es integrador: entrada → IA (clase y confianza) → decisión en Python → salida.
+// 6 ejercicios. Del 1 al 4 valen 1 punto (4 criterios de 0,25); el 5 (Python) y el 6 (integrador) valen 3 (4 criterios de 0,75). Total: 10.
+// El ejercicio 6 es integrador: entrada → IA (clase y confianza) → decisión en Python → salida.
 // Los datos se personalizan con una semilla sacada del nombre y apellido.
-import { runPython, codeWithoutComments } from './python-mini.js';
+import { runPython, codeWithoutComments, Interpreter } from './python-mini.js';
 import { MicrobitSim } from './microbit-sim.js';
 import { B, num, stack, program } from './blocks-gen.js';
 
@@ -29,7 +29,8 @@ export const ROUTES = {
   desafio: { name: 'Desafío', icon: '🚀', desc: 'Un caso real sin pasos y una pregunta extra (sin nota) al final.' },
 };
 export const ROUTE_KEYS = ['guia', 'directo', 'desafio'];
-export const POINTS = 0.5; // por criterio
+/** Puntos de cada criterio: el puntaje del ejercicio repartido entre sus 4 criterios. */
+export const critPts = (e) => e.points / e.criteria.length;
 /* Diagnóstico inicial (sin nota): 10 preguntas, 2 por tema de la prueba. La ruta sale de aquí, no la elige el estudiante. */
 export const DIAG_TOPICS = {
   hw: 'Placas y periféricos',
@@ -73,6 +74,36 @@ export async function robotSays(code, clase, conf) {
   return { out: r.out, did };
 }
 
+/** Corre el programa de la alarma de sesgo con una cantidad de fotos y dice qué decidió. */
+export async function balanceSays(code, perros, gatos) {
+  let out = '';
+  const it = new Interpreter({ globals: { perros, gatos }, write: (t) => { out += t; }, maxSteps: 5000 });
+  try { await it.run(code); } catch (e) { return { error: e, out, did: [] }; }
+  const o = norm(out);
+  const did = [['gato', /fotos de gato/], ['perro', /fotos de perro/], ['bal', /balancead/]].filter(([, re]) => re.test(o)).map(([k]) => k);
+  return { out, did };
+}
+
+/** Línea de tiempo de los pines de un programa del semáforo: tramos [{ s: {P0,P1,P2}, from, to }] con duración > 0. */
+export async function pinTimeline(code, ms = 14000) {
+  const sim = new MicrobitSim({ seed: 3 });
+  let err = null;
+  sim.onLog = (t, e) => { if (e && !err) err = e; };
+  await sim.load(code);
+  if (!err) await sim.advance(ms);
+  if (err) return { error: err, segs: [] };
+  const end = Math.min(sim.clock, ms);
+  const state = { P0: 0, P1: 0, P2: 0 };
+  const segs = [];
+  const log = sim.pinLog.filter((x) => x.t <= end);
+  for (let i = 0; i < log.length; i++) {
+    state[log[i].pin] = log[i].v;
+    const next = i + 1 < log.length ? log[i + 1].t : end;
+    if (next > log[i].t) segs.push({ s: { ...state }, from: log[i].t, to: next });
+  }
+  return { error: null, segs, end };
+}
+
 export function buildExam(fullName) {
   const seed = fnv1a(`ape-dic|${normName(fullName)}`);
   const rnd = mulberry32(seed);
@@ -81,33 +112,45 @@ export function buildExam(fullName) {
   const trap = `${pick(['zorzal', 'hornero', 'carpincho', 'tatu', 'benteveo', 'yacare'])}_${letters[Math.floor(rnd() * letters.length)]}${Math.floor(rnd() * 90 + 10)}`;
 
   // datos personalizados
-  const usbDev = pick([{ id: 'u', icon: '⌨️', name: 'Teclado' }, { id: 'u', icon: '🖱️', name: 'Mouse' }, { id: 'u', icon: '📷', name: 'Cámara web' }]);
-  const hdmiDev = pick([{ icon: '🖥️', name: 'Televisor del salón' }, { icon: '📽️', name: 'Proyector' }]);
-  const btDev = pick([{ icon: '🎧', name: 'Auriculares inalámbricos' }, { icon: '🔊', name: 'Parlante inalámbrico' }]);
-  const pinDev = pick([{ icon: '💡', name: 'LED externo' }, { icon: '🔔', name: 'Zumbador' }]);
+  // periféricos: siempre 2 de entrada y 2 de salida (el HDMI siempre es de salida)
+  const outPort = pick(['usb', 'bt', 'pin']);
+  const usbDev = outPort === 'usb' ? pick([{ icon: '🖨️', name: 'Impresora', io: 'out' }]) : pick([{ icon: '⌨️', name: 'Teclado', io: 'in' }, { icon: '📷', name: 'Cámara web', io: 'in' }, { icon: '🎙️', name: 'Micrófono', io: 'in' }]);
+  const hdmiDev = { ...pick([{ icon: '🖥️', name: 'Televisor del salón' }, { icon: '📽️', name: 'Proyector' }]), io: 'out' };
+  const btDev = outPort === 'bt' ? pick([{ icon: '🎧', name: 'Auriculares inalámbricos', io: 'out' }, { icon: '🔊', name: 'Parlante inalámbrico', io: 'out' }]) : pick([{ icon: '🖱️', name: 'Mouse inalámbrico', io: 'in' }, { icon: '🎮', name: 'Control de juegos inalámbrico', io: 'in' }]);
+  const pinDev = outPort === 'pin' ? pick([{ icon: '💡', name: 'LED externo', io: 'out' }, { icon: '🔔', name: 'Zumbador', io: 'out' }]) : pick([{ icon: '🔘', name: 'Pulsador externo', io: 'in' }, { icon: '🌱', name: 'Sensor de humedad del suelo', io: 'in' }]);
+  // semáforo: pines y tiempos personalizados
+  const pinPair = pick([['P0', 'P1'], ['P1', 'P0'], ['P0', 'P2'], ['P2', 'P0'], ['P1', 'P2'], ['P2', 'P1']]);
+  const [redPin, greenPin] = pinPair;
+  const redS = pick([2, 3, 4]);
+  const greenS = pick([1, 2, 3].filter((x) => x !== redS));
   const btn = pick(['A', 'B']);
   const maxN = pick([6, 8, 10, 12]);
   const T = pick([70, 75, 80, 85]);
-  const data = [`Conexiones: ${usbDev.name}, ${hdmiDev.name}, ${btDev.name}, ${pinDev.name}`, `Dado: botón ${btn}, del 1 al ${maxN}`, `Umbral del robot: ${T} %`];
+  const A = pick([1200, 1500, 1800, 2400]);
+  const M = pick([6000, 7500, 9000]);
+  const data = [`Conexiones: ${usbDev.name}, ${hdmiDev.name}, ${btDev.name}, ${pinDev.name}`, `Semáforo: rojo en ${redPin} (${redS} s), verde en ${greenPin} (${greenS} s)`, `Dado: botón ${btn}, del 1 al ${maxN}`, `Viaje: ahorro $${A}, meta $${M}`, `Umbral del robot: ${T} %`];
 
   const exercises = [
     /* ---------------------------------------------------------------- 1 */
     {
-      id: 'ej1', short: 'Conexiones', n: 1, icon: '🔌', title: 'Conectar un puesto de trabajo', topic: 'Proceso computacional y periféricos (misiones 1 y 3)',
-      type: 'ports', checkButton: true, grade: true, maxTries: 3,
-      criteria: ['Dispositivos de datos por USB', 'Imagen por HDMI', 'Conexión sin cable por Bluetooth', 'Componente externo en el pin de la placa'],
-      prompt: `<p>La biblioteca del liceo arma un puesto con una ceibalita y una micro:bit. <b>Toca un dispositivo y después el conector</b> donde va. Cuando estén todos, toca <b>✔ Comprobar conexiones</b>.</p>`,
-      hint: 'Piensa qué viaja por cada conector: <b>datos por cable</b>, <b>imagen</b>, <b>señal sin cable</b> o <b>electricidad desde un pin</b>.',
-      steps: ['Toca un dispositivo.', 'Pregúntate: ¿necesita cable de datos (USB), imagen (HDMI), conexión sin cable (Bluetooth) o un pin de la placa?', 'Toca el conector donde va.', 'Repite con todos y toca ✔ Comprobar conexiones.'],
-      example: '<p>Ejemplo con otros aparatos: un <b>joystick</b> va por USB; un <b>monitor</b>, por HDMI; un <b>reloj inteligente</b> se conecta por Bluetooth.</p>',
-      challenge: '<p>Mañana hay presentación en el salón de actos y nadie del equipo técnico va a estar. Deja el puesto conectado y funcionando.</p>',
-      extension: 'Elige dos de estos dispositivos y di si son de entrada, de salida o de entrada/salida. Explica por qué.',
+      id: 'ej1', points: 1, short: 'Periféricos', n: 1, icon: '🔌', title: 'Conectar un puesto de trabajo', topic: 'Proceso computacional y periféricos (misiones 1 y 3)',
+      type: 'ports', checkButton: true, classify: true, grade: true, maxTries: 3,
+      criteria: ['Conexiones por cable: USB y HDMI', 'Conexiones sin cable y al pin: Bluetooth y pin', 'Entrada o salida: acierta en 3 de los 4 dispositivos', 'Entrada o salida: acierta en los 4 dispositivos'],
+      prompt: `<p>La biblioteca del liceo arma un puesto con una ceibalita y una micro:bit.</p>
+        <ol><li><b>Conecta</b> cada dispositivo: tócalo y después toca el conector donde va.</li>
+        <li><b>Clasifica</b> cada dispositivo: ¿es de <b>entrada</b> (le da datos a la computadora o a la placa) o de <b>salida</b> (muestra o hace algo con los datos que recibe)?</li></ol>
+        <p>Cuando esté todo, toca <b>✔ Comprobar</b>.</p>`,
+      hint: 'Pregúntate hacia dónde viajan los datos: si <b>entran</b> a la computadora o a la placa, el dispositivo es de entrada; si <b>salen</b> de ella para mostrarse, sonar o encenderse, es de salida.',
+      steps: ['Toca un dispositivo y después el conector: ¿necesita cable de datos (USB), imagen (HDMI), conexión sin cable (Bluetooth) o un pin de la placa?', 'Repite con todos.', 'En cada dispositivo marca <b>Entrada</b> o <b>Salida</b>: ¿manda datos o los recibe?', 'Toca ✔ Comprobar.'],
+      example: '<p>Ejemplo con otros aparatos: un <b>lector de huellas</b> es de <b>entrada</b> (manda la huella a la computadora); una <b>pantalla táctil</b> que solo muestra un menú funciona como <b>salida</b>; un <b>monitor</b> va por HDMI y es de salida.</p>',
+      challenge: '<p>Mañana hay presentación en el salón de actos y nadie del equipo técnico va a estar. Deja el puesto conectado y arma la ficha que lo acompaña: qué dispositivo <b>entrega datos</b> y cuál los <b>muestra o usa</b>.</p>',
+      extension: 'Nombra un dispositivo que sea de entrada y de salida a la vez y explica por qué.',
       devices: [
-        { id: 'usb', icon: usbDev.icon, name: usbDev.name, port: 'usb', io: '', works: '' },
-        { id: 'microbit', icon: '🟩', name: 'micro:bit (cable)', port: 'usb', io: '', works: '' },
-        { id: 'hdmi', icon: hdmiDev.icon, name: hdmiDev.name, port: 'hdmi', io: '', works: '' },
-        { id: 'bt', icon: btDev.icon, name: btDev.name, port: 'bt', io: '', works: '' },
-        { id: 'pin', icon: pinDev.icon, name: pinDev.name, port: 'pin', io: '', works: '' },
+        { id: 'usb', icon: usbDev.icon, name: usbDev.name, port: 'usb', io: usbDev.io, works: '' },
+        { id: 'microbit', icon: '🟩', name: 'micro:bit (cable)', port: 'usb', io: '', works: '', noClassify: true },
+        { id: 'hdmi', icon: hdmiDev.icon, name: hdmiDev.name, port: 'hdmi', io: 'out', works: '' },
+        { id: 'bt', icon: btDev.icon, name: btDev.name, port: 'bt', io: btDev.io, works: '' },
+        { id: 'pin', icon: pinDev.icon, name: pinDev.name, port: 'pin', io: pinDev.io, works: '' },
       ],
       ports: [
         { id: 'usb1', type: 'usb', label: 'USB 1', where: 'pc' }, { id: 'usb2', type: 'usb', label: 'USB 2', where: 'pc' },
@@ -115,19 +158,21 @@ export function buildExam(fullName) {
         { id: 'p0', type: 'pin', label: 'Pin 0 + GND', where: 'mb' },
       ],
       fail: '',
-      async evaluate({ conn, portType }) {
+      async evaluate({ conn, portType, io = {} }) {
         const at = (id) => portType[conn[id]];
+        const want = { usb: usbDev.io, hdmi: 'out', bt: btDev.io, pin: pinDev.io };
+        const right = Object.keys(want).filter((k) => io[k] === want[k]).length;
         return [
-          at('usb') === 'usb' && at('microbit') === 'usb',
-          at('hdmi') === 'hdmi',
-          at('bt') === 'bt',
-          at('pin') === 'pin',
+          at('usb') === 'usb' && at('microbit') === 'usb' && at('hdmi') === 'hdmi',
+          at('bt') === 'bt' && at('pin') === 'pin',
+          right >= 3,
+          right === 4,
         ];
       },
     },
     /* ---------------------------------------------------------------- 2 */
     {
-      id: 'ej2', short: 'Dado', n: 2, icon: '🟩', title: `Dado del 1 al ${maxN}`, topic: 'La placa micro:bit con bloques (misión 2)',
+      id: 'ej2', points: 1, short: 'Dado', n: 2, icon: '🟩', title: `Dado del 1 al ${maxN}`, topic: 'La placa micro:bit con bloques (misión 2)',
       type: 'mbsim', mode: 'code', grade: true, maxTries: 3,
       blockStarter: program([B('mb_on_start', {}, { DO: stack(B('mb_show_icon', { ICON: 'HAPPY' })) })]),
       criteria: [`Usa el evento del botón ${btn}`, 'Muestra un número en la matriz', `Los números van del 1 al ${maxN}`, 'El número sale al azar'],
@@ -166,41 +211,59 @@ export function buildExam(fullName) {
     },
     /* ---------------------------------------------------------------- 3 */
     {
-      id: 'ej3', short: 'Semáforo', n: 3, icon: '🚦', title: 'Semáforo con 2 LED', topic: 'Corriente, LED y pines (misiones 3 y 4)',
-      type: 'pinwire', parts: ['led', 'led2'], program: 'semaforo', grade: true, maxTries: 3,
-      programBlocks: program([B('mb_forever', {}, { DO: stack(
-        B('mb_digital_write', { PIN: 'P0' }, { VALUE: num(1) }), B('mb_digital_write', { PIN: 'P1' }, { VALUE: num(0) }), B('mb_pause', {}, { MS: num(1000) }),
-        B('mb_digital_write', { PIN: 'P0' }, { VALUE: num(0) }), B('mb_digital_write', { PIN: 'P1' }, { VALUE: num(1) }), B('mb_pause', {}, { MS: num(1000) })) })]),
-      criteria: ['Resistencia correcta para cada LED', 'Patas largas (+) en sus pines', 'Patas cortas (−) en GND', 'Con energía, el semáforo funciona'],
-      prompt: '<p>La placa ya tiene el programa de un <b>semáforo</b>: el <b>LED rojo</b> en el pin <b>P0</b> y el <b>LED verde</b> en el pin <b>P1</b> se prenden de a uno. Elige la <b>resistencia</b> de cada LED, <b>conéctalos</b> y <b>dale energía</b>. Después toca <b>⚡ Probar conexiones</b>.</p>',
-      hint: 'Cada color de LED lleva la resistencia que indica el kit de Ceibal. Recuerda la <b>polaridad</b> y que la tierra se puede compartir.',
-      steps: ['Elige la resistencia de cada LED según su color (tabla del kit).', 'LED rojo: pata larga (+) a <b>P0</b>. LED verde: pata larga (+) a <b>P1</b>.', 'Las dos patas cortas (−) van a <b>GND</b>.', 'Dale energía y toca ⚡ Probar conexiones.'],
-      example: '<p>Ejemplo con otro componente: un <b>zumbador</b> también tiene polaridad: su + va al pin que lo controla y su − a GND.</p>',
-      challenge: '<p>La salida del estacionamiento del liceo necesita un semáforo rojo y verde que funcione con el programa que ya tiene la placa, sin quemar ningún LED.</p>',
-      extension: 'Si quisieras agregar un LED amarillo en P2, ¿qué cambiarías en el circuito y en el programa?',
+      id: 'ej3', points: 1, short: 'Semáforo', n: 3, icon: '🚦', title: 'Semáforo con 2 LED: circuito y programa', topic: 'Corriente, LED, pines y bloques (misiones 2 a 4)',
+      type: 'pinwire', parts: ['led', 'led2'], editable: true, pinMap: { led: redPin, led2: greenPin }, grade: true, maxTries: 3,
+      toolbox: ['basic', 'pins', 'loops'],
+      blockStarter: program([B('mb_forever', {}, { DO: null })]),
+      criteria: ['Circuito: resistencia correcta y patas cortas (−) en GND', `Circuito: patas largas (+) en ${redPin} (rojo) y ${greenPin} (verde), con energía`, 'Programa: los LED se turnan sin parar y nunca están los dos prendidos', `Programa: el rojo dura ${redS} s y el verde ${greenS} s, sin apagones`],
+      prompt: `<p>Arma un <b>semáforo</b> con la micro:bit: el <b>LED rojo</b> se conecta al pin <b>${redPin}</b> y el <b>LED verde</b> al pin <b>${greenPin}</b>.</p>
+        <ol><li><b>Circuito:</b> elige la resistencia de cada LED, conecta las patas y dale energía.</li>
+        <li><b>Programa (bloques):</b> el rojo queda prendido <b>${redS} segundos</b>, después el verde <b>${greenS} segundos</b>, y así <b>para siempre</b>. Nunca pueden estar los dos prendidos.</li></ol>
+        <p>Toca <b>▶ Cargar en la placa</b> para verlo funcionar y, cuando esté listo, <b>✔ Comprobar</b>.</p>`,
+      hint: `Para prender un LED usa <b>escritura digital pin ${redPin} a 1</b> (y <b>a 0</b> para apagarlo). La <b>pausa</b> se escribe en milisegundos: 1 segundo = 1000 ms.`,
+      steps: ['Elige la resistencia de cada LED según su color (tabla del kit).', `Conecta la pata larga (+) del rojo a <b>${redPin}</b> y la del verde a <b>${greenPin}</b>; las patas cortas (−) a <b>GND</b>. Dale energía.`, `En <b>para siempre</b>: escritura digital ${redPin} a 1 y ${greenPin} a 0, después pausa de ${redS * 1000} ms.`, `Sigue con ${redPin} a 0 y ${greenPin} a 1, y pausa de ${greenS * 1000} ms. Carga en la placa, mira los LED y toca ✔ Comprobar.`],
+      example: `<p>Ejemplo con otro aparato: una <b>alarma</b> con un zumbador en P2 suena medio segundo y calla un segundo, para siempre:</p><pre class="apec-code">para siempre:
+    escritura digital pin P2 a 1
+    pausa (ms) 500
+    escritura digital pin P2 a 0
+    pausa (ms) 1000</pre>`,
+      challenge: `<p>La salida del estacionamiento del liceo necesita un semáforo: rojo en <b>${redPin}</b> durante <b>${redS} s</b> y verde en <b>${greenPin}</b> durante <b>${greenS} s</b>, sin quemar ningún LED y sin que se vean los dos colores a la vez.</p>`,
+      extension: 'Si agregaras un LED amarillo, ¿en qué pin lo pondrías y qué bloques cambiarías para que se prenda entre el verde y el rojo?',
       fail: '',
-      async evaluate({ wires, power, res, ok }) {
+      async evaluate({ wires, power, res, code }) {
         const to = (t) => wires.filter(([a]) => a === t).map(([, b]) => b);
         const only = (t, pin) => { const x = to(t); return x.length === 1 && x[0] === pin; };
+        const tl = code && code.trim() ? await pinTimeline(code) : { error: true, segs: [] };
+        const segs = tl.segs;
+        const isRed = (x) => x.s[redPin] === 1 && x.s[greenPin] === 0;
+        const isGreen = (x) => x.s[redPin] === 0 && x.s[greenPin] === 1;
+        const both = segs.some((x) => x.s[redPin] === 1 && x.s[greenPin] === 1);
+        const reds = segs.filter(isRed).length; const greens = segs.filter(isGreen).length;
+        const c3 = !tl.error && !both && reds >= 2 && greens >= 2;
+        const full = segs.slice(0, -1); // el último tramo queda cortado por el final de la prueba
+        const near = (d, s) => Math.abs(d - s * 1000) <= 60;
+        const c4 = c3 && full.length >= 3 && full.every((x) => (isRed(x) && near(x.to - x.from, redS)) || (isGreen(x) && near(x.to - x.from, greenS)));
         return [
-          res.led === '100' && res.led2 === '10',
-          only('L+', 'P0') && only('V+', 'P1'),
-          only('L-', 'GND') && only('V-', 'GND'),
-          Boolean(ok && power),
+          res.led === '100' && res.led2 === '10' && only('L-', 'GND') && only('V-', 'GND'),
+          only('L+', redPin) && only('V+', greenPin) && Boolean(power),
+          c3,
+          c4,
         ];
       },
     },
     /* ---------------------------------------------------------------- 4 */
     {
-      id: 'ej4', short: 'Sesgo de la IA', n: 4, icon: '🤖', title: 'Corregir el sesgo de una IA', topic: 'Entrenar y usar una IA (misión 5)',
+      id: 'ej4', points: 1, short: 'Sesgo de la IA', n: 4, icon: '🤖', title: 'Corregir el sesgo de una IA', topic: 'Entrenar y usar una IA, con un poco de Python (misiones 5 y 6)',
       type: 'mltrain', grade: true, maxTries: 3, minConf: 75,
-      criteria: ['Pide imágenes de la clase que faltaba', 'Deja los datos balanceados', 'Etiqueta bien todos los ejemplos', 'Reconoce los 3 animales nuevos con 75 % o más'],
-      prompt: '<p>La veterinaria tiene un modelo que reconoce <b>perros y gatos</b>, pero lo entrenaron con <b>7 fotos de perros y 1 de gato</b>. Entrénalo y pruébalo, mira el <b>balance</b>, <b>pide las imágenes</b> que hagan falta, etiquétalas y vuelve a entrenar. Cuando esté listo, toca <b>✔ Comprobar</b>.</p>',
-      hint: 'Si una clase tiene muchos más ejemplos que otra, el modelo tiende a responder siempre esa clase: eso es un <b>sesgo</b>.',
-      steps: ['Entrena con los datos que hay y prueba con los animales nuevos.', 'Mira el medidor de balance: ¿qué clase tiene pocos ejemplos?', 'Toca <b>📷 Pedir más imágenes</b> de esa clase y etiqueta cada foto.', 'Vuelve a entrenar, prueba y toca ✔ Comprobar.'],
-      example: '<p>Ejemplo de otro caso: una app de voz entrenada casi solo con voces de personas adultas entiende mal a niñas y niños. Se corrige sumando grabaciones de voces infantiles.</p>',
-      challenge: '<p>La veterinaria se queja: el modelo le dice "perro" a casi todo. Descubre por qué pasa y corrígelo usando datos.</p>',
-      extension: 'Da otro ejemplo de la vida real en el que un sesgo en los datos podría perjudicar a alguien.',
+      criteria: ['Pide fotos de la clase que faltaba y etiqueta todo bien', 'Datos balanceados: reconoce los 3 animales nuevos con 75 % o más', 'Programa: detecta de qué clase faltan fotos', 'Programa: decide bien en el límite (el doble) y cuando está balanceado'],
+      prompt: '<p>La veterinaria tiene un modelo que reconoce <b>perros y gatos</b>, pero lo entrenaron con <b>7 fotos de perros y 1 de gato</b>.</p><ol><li><b>Corrige el modelo:</b> entrénalo y pruébalo, mira el <b>balance</b>, <b>pide las fotos</b> que hagan falta, etiquétalas y vuelve a entrenar.</li><li><b>Programa la alarma de sesgo:</b> completa los <code>___</code> para que el programa avise de qué clase hay que pedir fotos. Hay <b>sesgo</b> cuando una clase tiene <b>el doble de fotos que la otra, o más</b>. Las variables <code>perros</code> y <code>gatos</code> ya traen la cantidad de fotos de cada clase.</li></ol><p>Cuando esté listo, toca <b>✔ Comprobar</b>.</p>',
+      hint: 'Si una clase tiene muchos más ejemplos que otra, el modelo tiende a responder siempre esa clase: eso es un <b>sesgo</b>. En el programa, «el doble o más» se escribe con <code>*</code> y <code>&gt;=</code>.',
+      steps: ['Entrena con los datos que hay y prueba con los animales nuevos.', 'Mira el balance: ¿qué clase tiene pocos ejemplos? Pide fotos de esa clase y etiquétalas.', 'Vuelve a entrenar y prueba.', 'Programa: en el primer <code>___</code> escribe la condición «hay el doble de perros que de gatos, o más» (compara <code>perros</code> con <code>2 * gatos</code>). En el segundo, lo mismo al revés. Toca <b>▶ Probar</b> y después ✔ Comprobar.'],
+      example: `<p>Ejemplo de otro caso: una app de voz entrenada casi solo con voces de personas adultas entiende mal a niñas y niños; se corrige sumando grabaciones de voces infantiles. Y un programa que avisa si una mesa tiene <b>el triple</b> de sillas que otra:</p><pre class="apec-code">if sillas_a >= 3 * sillas_b:
+    print("Mover sillas a la mesa B")</pre>`,
+      challenge: '<p>La veterinaria se queja: el modelo le dice «perro» a casi todo. Descubre por qué pasa, corrígelo usando datos y deja programada una alarma que avise cuando vuelva a pasar, con cualquier cantidad de fotos.</p>',
+      extension: 'Da otro ejemplo de la vida real en el que un sesgo en los datos podría perjudicar a alguien. ¿Qué regla pondrías en la alarma?',
+      starter: '# perros y gatos: fotos de cada clase\n# Sesgo: una clase tiene el doble o más\nif ___:\n    print("Sesgo: pedir fotos de gato")\nelif ___:\n    print("Sesgo: pedir fotos de perro")\nelse:\n    print("Datos balanceados: se puede entrenar")\n',
       classes: [{ name: 'Perro', icon: '🐶' }, { name: 'Gato', icon: '🐱' }],
       pool: [
         { id: 'd1', emoji: '🐕', name: 'Perro 1', f: [0.3, 0.8, 0.7], cat: 0 }, { id: 'd2', emoji: '🐩', name: 'Caniche', f: [0.4, 0.9, 0.5], cat: 0 },
@@ -223,18 +286,53 @@ export function buildExam(fullName) {
       ],
       model: { T: 0.25, prior: 1.3 },
       fail: '', lowConf: '',
-      async evaluate({ rows, biased, requests, mislabeled }) {
+      async evaluate({ rows, biased, requests, mislabeled, code = '' }) {
+        const says = async (pe, ga, want) => { const r = await balanceSays(code, pe, ga); return !r.error && r.did.length === 1 && r.did[0] === want; };
+        const all = async (cases) => { for (const [pe, ga, w] of cases) if (!(await says(pe, ga, w))) return false; return true; };
+        const blank = /___/.test(codeWithoutComments(code)) || !codeWithoutComments(code).trim();
         return [
-          requests.includes(1),
-          !biased,
-          mislabeled === 0,
-          rows.every((r) => r.best === r.cat && r.conf >= 75),
+          requests.includes(1) && mislabeled === 0,
+          !biased && rows.every((r) => r.best === r.cat && r.conf >= 75),
+          !blank && (await all([[7, 1, 'gato'], [1, 7, 'perro'], [9, 0, 'gato'], [0, 4, 'perro']])),
+          !blank && (await all([[6, 3, 'gato'], [3, 6, 'perro'], [5, 3, 'bal'], [4, 4, 'bal'], [7, 4, 'bal']])),
         ];
       },
     },
     /* ---------------------------------------------------------------- 5 */
     {
-      id: 'ej5', short: 'Integrador', n: 5, icon: '♻️', title: 'Integrador: la cinta de reciclaje inteligente', topic: 'Integra proceso computacional, IA y Python (misiones 1, 5 y 6 a 9)',
+      id: 'ej5', points: 3, short: 'Ahorro', n: 5, icon: '💰', title: 'Ahorro para el viaje de fin de año', topic: 'Python: variables, cálculos y salida (misiones 6 a 8)',
+      type: 'python', grade: true, maxTries: 3,
+      starter: `# Viaje de fin de año de 9no\nahorro = ${A}    # lo que la clase ya tiene ahorrado ($)\nmeta = ${M}      # lo que cuesta el viaje ($)\n\n# 1. Pide la cuota y cuántos estudiantes pagaron\n\n# 2. Calcula lo recaudado y muéstralo\n\n# 3. Suma lo recaudado al ahorro y muéstralo\n\n# 4. Muestra cuánto falta para la meta\n`,
+      criteria: ['Entrada: pide la cuota y los estudiantes con input() y los pasa a número', 'Cálculo: muestra lo recaudado (cuota × estudiantes)', 'Modifica la variable ahorro sumándole lo recaudado y la muestra', 'Muestra cuánto falta para llegar a la meta'],
+      prompt: `<p>9no junta plata para el viaje de fin de año. Ya tienen <b>$${A}</b> ahorrados y el viaje cuesta <b>$${M}</b>. Este mes cobraron una <b>cuota</b> a algunos estudiantes. Completa el programa:</p>
+        <ol><li>Pide la <b>cuota</b> y la cantidad de <b>estudiantes que pagaron</b> con <code>input()</code>.</li>
+        <li>Calcula lo <b>recaudado</b> y muéstralo así: <code>Recaudado: 1800</code></li>
+        <li><b>Modifica</b> la variable <code>ahorro</code> para sumarle lo recaudado y muéstrala: <code>Ahorro: 3300</code></li>
+        <li>Muestra cuánto <b>falta</b> para la meta: <code>Falta: 4200</code></li></ol>
+        <p>Los números de los ejemplos son inventados: tu programa tiene que funcionar con <b>cualquier</b> cuota y cantidad de estudiantes.</p>`,
+      hint: 'Lo que devuelve <code>input()</code> es texto: conviértelo con <code>int()</code>. Para modificar una variable usando su propio valor: <code>ahorro = ahorro + ...</code>',
+      steps: ['<b>Entrada:</b> <code>cuota = int(input("Cuota: "))</code> y lo mismo para los estudiantes.', '<b>Cálculo:</b> guarda en <code>recaudado</code> la cuota por los estudiantes (<code>*</code>) y muéstralo con <code>print("Recaudado:", recaudado)</code>.', '<b>Modificar:</b> <code>ahorro = ahorro + recaudado</code> y muestra <code>"Ahorro:"</code>.', '<b>Falta:</b> calcula la meta menos el ahorro y muéstralo con <code>"Falta:"</code>. Ejecuta para probar y toca ✔ Verificar.'],
+      example: '<pre class="apec-code">puntos = 40\nganados = int(input("Puntos ganados: "))\npuntos = puntos + ganados\nprint("Puntos:", puntos)\nprint("Faltan para 100:", 100 - puntos)</pre><p>(Otro caso: sumar puntos en un juego.)</p>',
+      challenge: `<p>La comisión del viaje lleva las cuentas en un cuaderno y siempre se equivoca. Hazle un programa: con la cuota del mes y cuántos pagaron, que diga cuánto entró, cuánto hay ahorrado (hoy tienen $${A}) y cuánto falta para los $${M} del viaje.</p>`,
+      extension: '¿Cómo harías para que el programa también diga cuántos estudiantes más tendrían que pagar esa cuota para llegar a la meta?',
+      async evaluate(code) {
+        const clean = codeWithoutComments(code);
+        const cases = [[120, 10], [150, 20]];
+        const runs = [];
+        for (const [c, n] of cases) runs.push({ c, n, r: await runPython(code, { inputs: [String(c), String(n)], seed: 5 }) });
+        const has = (out, label, n) => new RegExp(`${label}\\s*:?\\s*\\$?\\s*${n}(?![0-9])`).test(norm(out));
+        const okRun = runs.every(({ r }) => !r.error);
+        const c1 = (clean.match(/input\s*\(/g) || []).length >= 2 && /int\s*\(|float\s*\(/.test(clean) && okRun;
+        const c2 = runs.every(({ c, n, r }) => !r.error && has(r.out, 'recaudado', c * n));
+        const modifies = /\bahorro\s*(\+=|=\s*ahorro\s*\+|=\s*[\w\s*()]+\+\s*ahorro\b)/.test(clean);
+        const c3 = modifies && runs.every(({ c, n, r }) => !r.error && has(r.out, 'ahorro', A + c * n));
+        const c4 = runs.every(({ c, n, r }) => !r.error && has(r.out, 'falta', M - (A + c * n)));
+        return [c1, c2, c3, c4];
+      },
+    },
+    /* ---------------------------------------------------------------- 6 */
+    {
+      id: 'ej6', points: 3, short: 'Integrador', n: 6, icon: '♻️', title: 'Integrador: la cinta de reciclaje inteligente', topic: 'Integra proceso computacional, IA y Python (misiones 1, 5 y 6 a 9)',
       type: 'python', grade: true, maxTries: 3, trap, integrador: true,
       starter: '# Cinta de reciclaje inteligente\n# ENTRADA: la clase y la confianza que da el modelo de IA\n\n# PROCESO: decidir\n\n# SALIDA: el contenedor\n',
       criteria: ['Entrada: pide la clase y la confianza, y convierte la confianza a número', `Umbral: actúa desde ${T} % y deja para revisar por debajo`, 'Proceso: cada clase va a su contenedor (una sola acción)', 'Texto: funciona aunque la clase venga en MAYÚSCULAS'],
@@ -270,8 +368,9 @@ export const containerName = (w) => CONTAINER_TXT[w] || w;
 /** Nota sobre 10: 0,5 por criterio logrado (mejor intento de cada ejercicio). */
 export function examScore(results, exercises) {
   const ok = exercises.reduce((a, e) => a + (results[e.id]?.best || []).filter(Boolean).length, 0);
-  const total = exercises.length * 4;
-  return { ok, total, grade: Math.round(ok * POINTS * 100) / 100 };
+  const total = exercises.reduce((a, e) => a + e.criteria.length, 0);
+  const grade = exercises.reduce((a, e) => a + (results[e.id]?.best || []).filter(Boolean).length * critPts(e), 0);
+  return { ok, total, grade: Math.round(grade * 100) / 100 };
 }
 
 /** Código de control: termina en 1 si en el integrador apareció la variable que solo lee una IA. */

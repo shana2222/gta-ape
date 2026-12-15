@@ -1,10 +1,10 @@
 // Prueba APE · Diciembre — página independiente del juego.
 // Inicio → activación (sin nota) → ruta → 5 ejercicios (4 criterios de 0,5 c/u) → entrega y PDF.
-import { buildExam, ACTIVATION, DIAG_TOPICS, ROUTES, ROUTE_KEYS, routeFromActivation, examScore, controlCode, normName, POINTS } from './exam-content.js';
+import { buildExam, ACTIVATION, DIAG_TOPICS, ROUTES, ROUTE_KEYS, routeFromActivation, examScore, controlCode, normName, critPts } from './exam-content.js';
 import { renderMbsim, renderPorts, renderPinwire, renderMltrain } from './sim-ui.js';
 import { Interpreter, PyError } from './python-mini.js';
 
-const KEY = 'gtaape.prueba-dic.v1';
+const KEY = 'gtaape.prueba-dic.v2';
 const KEY_THEME = 'gtaape.prueba-dic.theme';
 const load = (k, f) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? f; } catch { return f; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* sin almacenamiento */ } };
@@ -61,7 +61,7 @@ function toggleTheme() {
 }
 
 /* ---------------- editor de Python (sin pegar) ---------------- */
-function pythonWorkspace({ initial, onCode, onPaste, onVerify }) {
+function pythonWorkspace({ initial, onCode, onPaste, onVerify, file = 'programa.py' }) {
   const editor = h('textarea', { class: 'apec-editor', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', autocorrect: 'off', wrap: 'off', 'aria-label': 'Editor de código Python. Tab inserta sangría. Ctrl+Enter ejecuta.' });
   editor.value = initial;
   const gutter = h('div', { class: 'apec-gutter', 'aria-hidden': 'true' });
@@ -120,7 +120,7 @@ function pythonWorkspace({ initial, onCode, onPaste, onVerify }) {
     }
   });
   const box = h('div', { class: 'apec-ide' },
-    h('div', { class: 'apec-ide-title' }, h('span', {}, '🐍 robot.py'), h('span', { class: 'apec-ide-keys' }, 'Tab: sangría · Ctrl+Enter: ejecutar · no se puede pegar')),
+    h('div', { class: 'apec-ide-title' }, h('span', {}, `🐍 ${file}`), h('span', { class: 'apec-ide-keys' }, 'Tab: sangría · Ctrl+Enter: ejecutar · no se puede pegar')),
     h('div', { class: 'apec-editor-wrap' }, gutter, editor),
     h('div', { class: 'apec-toolbar' }, runBtn, verifyBtn, h('button', { type: 'button', class: 'sqlc-btn', onclick: () => consoleEl.replaceChildren() }, 'Limpiar')),
     consoleEl);
@@ -170,14 +170,16 @@ function buildUi() {
 function render() {
   runLeave();
   ui.body.replaceChildren(); ui.body.scrollTop = 0;
-  ui.subtitle.textContent = st.name ? `${st.name} · ${st.group}${st.finishedAt ? ' · entregada' : ''}` : '9no · Ciencias de la Computación · 5 ejercicios · 10 puntos';
+  ui.subtitle.textContent = st.name ? `${st.name} · ${st.group}${st.finishedAt ? ' · entregada' : ''}` : `9no · Ciencias de la Computación · ${exam?.exercises.length ?? 6} ejercicios · 10 puntos`;
   ui.routeBtn.hidden = !st.route || Boolean(st.finishedAt);
   if (st.route) ui.routeBtn.textContent = `${ROUTES[st.route].icon} Ruta: ${ROUTES[st.route].name}`;
   renderTabs();
   ({ start: renderStart, activation: renderActivation, route: renderRoute, task: renderTask, final: renderFinal }[view] || renderStart)();
 }
 
-const scoreOf = (id) => (st.results[id]?.best || []).filter(Boolean).length * POINTS;
+const exOf = (id) => exam.exercises.find((x) => x.id === id);
+const scoreOf = (id) => (st.results[id]?.best || []).filter(Boolean).length * critPts(exOf(id));
+const fmtPts = (n) => n.toLocaleString('es-UY', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 });
 function renderTabs() {
   ui.tabs.replaceChildren();
   ui.tabs.hidden = !exam || !['task', 'final'].includes(view);
@@ -187,7 +189,7 @@ function renderTabs() {
     const cls = r?.locked ? (scoreOf(e.id) === 2 ? 'done' : 'missed') : '';
     ui.tabs.append(h('button', { type: 'button', class: `apec-tab ${cls} ${view === 'task' && st.current === i ? 'current' : ''}`,
       onclick: () => { if (st.finishedAt) return; runLeave(); st.current = i; persist(); view = 'task'; render(); } },
-    `${e.icon} ${e.n}. ${e.short}`, r?.tries ? ` · ${fmt(scoreOf(e.id))}/2` : ''));
+    `${e.icon} ${e.n}. ${e.short}`, r?.tries ? ` · ${fmtPts(scoreOf(e.id))}/${e.points}` : ''));
   });
   ui.tabs.append(h('button', { type: 'button', class: `apec-tab ${view === 'final' ? 'current' : ''}`, onclick: () => { runLeave(); view = 'final'; render(); } }, st.finishedAt ? '📊 Resultado' : '📤 Entregar'));
 }
@@ -208,13 +210,14 @@ function renderStart() {
   ui.body.append(h('div', { class: 'apex-card' },
     h('div', { class: 'apec-kicker' }, 'Evaluación final del APE · 9no · Ciencias de la Computación'),
     h('h2', {}, 'Prueba de diciembre'),
-    h('div', { class: 'apec-rich', html: `<p>Son <b>5 ejercicios con simuladores</b>. Cada uno vale <b>2 puntos</b> (4 criterios de 0,5): <b>en total, 10</b>.</p>
+    h('div', { class: 'apec-rich', html: `<p>Son <b>6 ejercicios</b>, cada uno con <b>4 criterios</b>. Del 1 al 4 valen <b>1 punto</b> cada uno; el 5 y el 6 valen <b>3 puntos</b>: <b>en total, 10</b>.</p>
       <table class="apec-table apex-map"><tbody>
-        <tr><th>🔌 1</th><td>Conectar un puesto de trabajo · proceso computacional y periféricos</td></tr>
-        <tr><th>🟩 2</th><td>Dado con bloques · la placa micro:bit</td></tr>
-        <tr><th>🚦 3</th><td>Semáforo con 2 LED · corriente, LED y pines</td></tr>
-        <tr><th>🤖 4</th><td>Corregir el sesgo de una IA · entrenar un modelo</td></tr>
-        <tr><th>♻️ 5</th><td><b>Integrador:</b> la cinta de reciclaje inteligente (proceso computacional + IA + Python)</td></tr>
+        <tr><th>🔌 1</th><td>Periféricos: conectar y clasificar en entrada o salida</td><td>1 punto</td></tr>
+        <tr><th>🟩 2</th><td>Dado con bloques · la placa micro:bit</td><td>1 punto</td></tr>
+        <tr><th>🚦 3</th><td>Semáforo con 2 LED · circuito y programa en bloques</td><td>1 punto</td></tr>
+        <tr><th>🤖 4</th><td>Corregir el sesgo de una IA · entrenar y programar una alarma</td><td>1 punto</td></tr>
+        <tr><th>💰 5</th><td>Ahorro para el viaje · Python con variables y cálculos</td><td>3 puntos</td></tr>
+        <tr><th>♻️ 6</th><td><b>Integrador:</b> la cinta de reciclaje inteligente (proceso computacional + IA + Python)</td><td>3 puntos</td></tr>
       </tbody></table>
       <ul><li>Cada ejercicio tiene <b>3 verificaciones</b>. Probar y ejecutar no gasta intentos. Vale tu <b>mejor verificación</b>.</li>
       <li>Al verificar ves qué criterios lograste. No te dice la solución.</li>
@@ -279,14 +282,14 @@ function renderTask() {
   const crit = h('ul', { class: 'apex-crit', 'aria-live': 'polite' });
   const drawCrit = () => crit.replaceChildren(...e.criteria.map((c, i) => {
     const got = r.best[i]; const lastFail = r.last && !r.last[i];
-    return h('li', { class: got ? 'ok' : lastFail ? 'fail' : '' }, h('span', { 'aria-hidden': 'true' }, got ? '✔' : lastFail ? '✖' : '○'), h('span', {}, c), h('b', {}, got ? '+0,5' : '0,5'));
+    return h('li', { class: got ? 'ok' : lastFail ? 'fail' : '' }, h('span', { 'aria-hidden': 'true' }, got ? '✔' : lastFail ? '✖' : '○'), h('span', {}, c), h('b', {}, got ? `+${fmtPts(critPts(e))}` : fmtPts(critPts(e))));
   }));
   drawCrit();
   const triesEl = h('p', { class: 'apex-tries' });
   const drawTries = () => {
     triesEl.className = `apex-tries ${r.locked ? 'done' : ''}`;
-    triesEl.textContent = r.locked ? `Ejercicio cerrado · ${fmt(scoreOf(e.id))} de 2 puntos · ${r.tries} ${r.tries === 1 ? 'verificación' : 'verificaciones'}`
-      : `Puntaje: ${fmt(scoreOf(e.id))} de 2 · Verificaciones: ${r.tries} de ${e.maxTries} (probar no gasta)`;
+    triesEl.textContent = r.locked ? `Ejercicio cerrado · ${fmtPts(scoreOf(e.id))} de ${e.points} ${e.points === 1 ? 'punto' : 'puntos'} · ${r.tries} ${r.tries === 1 ? 'verificación' : 'verificaciones'}`
+      : `Puntaje: ${fmtPts(scoreOf(e.id))} de ${e.points} · Verificaciones: ${r.tries} de ${e.maxTries} (probar no gasta)`;
   };
   drawTries();
   const fb = h('div', { class: 'apec-feedback', role: 'status', 'aria-live': 'polite' });
@@ -315,22 +318,22 @@ function renderTask() {
     ext = h('div', { class: 'apex-ext' }, h('small', {}, '🚀 Extra sin nota'), h('p', {}, e.extension), ta);
   }
   const closeBtn = r.locked ? null : h('button', { type: 'button', class: 'sqlc-btn sqlc-btn-ghost', disabled: r.tries ? null : true, title: 'Cierra el ejercicio con tu mejor verificación', onclick: async () => {
-    if (!(await askConfirm(`¿Cerrar el ejercicio ${e.n} con ${fmt(scoreOf(e.id))} de 2 puntos? Después no se puede volver a verificar.`, { okText: 'Cerrar ejercicio' }))) return;
+    if (!(await askConfirm(`¿Cerrar el ejercicio ${e.n} con ${fmtPts(scoreOf(e.id))} de ${e.points} ${e.points === 1 ? 'punto' : 'puntos'}? Después no se puede volver a verificar.`, { okText: 'Cerrar ejercicio' }))) return;
     r.locked = true; r.lockedAt = new Date().toISOString(); persist(); render(); offerTransition();
   } }, '🔒 Cerrar con este puntaje');
   const left = h('section', { class: 'apec-act-left' },
-    h('div', { class: 'apec-kicker' }, `Ejercicio ${e.n} de 5 · ${e.topic}`),
+    h('div', { class: 'apec-kicker' }, `Ejercicio ${e.n} de ${exam.exercises.length} · ${e.points} ${e.points === 1 ? 'punto' : 'puntos'} · ${e.topic}`),
     h('h2', { class: 'apex-h' }, `${e.icon} ${e.title}`), h('span', { class: 'apex-route-tag' }, `${ROUTES[route].icon} ${ROUTES[route].name}`),
     ...consigna,
-    h('div', { class: 'apex-critbox' }, h('small', {}, '🎯 Criterios (0,5 cada uno)'), crit), triesEl, fb, ext, expr,
+    h('div', { class: 'apex-critbox' }, h('small', {}, `🎯 Criterios (${fmtPts(critPts(e))} cada uno)`), crit), triesEl, fb, ext, expr,
     h('div', { class: 'apec-act-actions' },
       h('button', { type: 'button', class: 'sqlc-btn', disabled: st.current === 0 ? true : null, onclick: () => move(-1) }, '◀ Anterior'),
-      h('button', { type: 'button', class: 'sqlc-btn sqlc-btn-success', onclick: () => move(1) }, st.current === 4 ? 'Ir a entregar ▶' : 'Siguiente ▶'), closeBtn));
+      h('button', { type: 'button', class: 'sqlc-btn sqlc-btn-success', onclick: () => move(1) }, st.current === exam.exercises.length - 1 ? 'Ir a entregar ▶' : 'Siguiente ▶'), closeBtn));
   const work = h('div', { class: 'apec-work' });
   ui.body.append(h('div', { class: `apec-activity ${e.type === 'python' ? 'apec-split' : 'apec-sim apec-sim-wide'}` }, left, work));
 
   if (r.locked) {
-    work.append(h('div', { class: 'apex-locked' }, h('p', {}, `🔒 Ejercicio cerrado con ${fmt(scoreOf(e.id))} de 2 puntos.`),
+    work.append(h('div', { class: 'apex-locked' }, h('p', {}, `🔒 Ejercicio cerrado con ${fmtPts(scoreOf(e.id))} de ${e.points} ${e.points === 1 ? 'punto' : 'puntos'}.`),
       e.type === 'python' && st.code[e.id] ? h('pre', { class: 'apec-code', html: highlight(st.code[e.id]) }) : null,
       h('p', { class: 'apec-muted' }, 'Tu explicación todavía se puede editar.')));
     return;
@@ -359,12 +362,13 @@ function renderTask() {
   if (e.type === 'python') {
     work.append(pythonWorkspace({
       initial: st.code[e.id] ?? e.starter,
+      file: e.integrador ? 'robot.py' : 'ahorro.py',
       onCode: (v) => { st.code[e.id] = v; persist(); },
       onPaste: () => { st.pastes += 1; persist(); showToast('📋 En la prueba no se puede pegar: escribe tu código.'); },
       onVerify: (code) => verdict(ctx, null, '', code),
     }).box);
   } else {
-    SIMS[e.type](e, ctx, { verdict, highlight, saveCode: (id, v) => { st.code[id] = v; persist(); }, loadCode: (id) => st.code[id] ?? null });
+    SIMS[e.type](e, ctx, { verdict, highlight, saveCode: (id, v) => { st.code[id] = v; persist(); }, loadCode: (id) => st.code[id] ?? null, onPaste: () => { st.pastes += 1; persist(); showToast('📋 En la prueba no se puede pegar: escribe tu código.'); } });
   }
 }
 
@@ -397,7 +401,7 @@ async function offerTransition() {
 function summary() {
   return h('table', { class: 'apec-table apex-summary' }, h('tbody', {}, exam.exercises.map((e) => {
     const r = st.results[e.id];
-    return h('tr', {}, h('th', {}, `${e.icon} ${e.n}. ${e.title}`), h('td', {}, e.criteria.map((c, i) => h('span', { class: `apex-dot ${r?.best?.[i] ? 'ok' : r?.tries ? 'fail' : ''}` }, r?.best?.[i] ? '✔' : r?.tries ? '✖' : '·', ' ', c))), h('td', { class: 'apex-pts' }, `${fmt(scoreOf(e.id))}/2`));
+    return h('tr', {}, h('th', {}, `${e.icon} ${e.n}. ${e.title}`), h('td', {}, e.criteria.map((c, i) => h('span', { class: `apex-dot ${r?.best?.[i] ? 'ok' : r?.tries ? 'fail' : ''}` }, r?.best?.[i] ? '✔' : r?.tries ? '✖' : '·', ' ', c))), h('td', { class: 'apex-pts' }, `${fmtPts(scoreOf(e.id))}/${e.points}`));
   })));
 }
 function renderFinal() {
@@ -406,7 +410,7 @@ function renderFinal() {
   if (!st.finishedAt) {
     const pending = exam.exercises.filter((e) => !st.results[e.id]?.tries).length;
     card.append(h('div', { class: 'apec-kicker' }, 'Entregar la prueba'), h('h2', {}, `Llevas ${fmt(sc.grade)} de 10 puntos`),
-      pending ? h('p', { class: 'apec-feedback fail' }, `Te ${pending === 1 ? 'falta 1 ejercicio' : `faltan ${pending} ejercicios`} sin verificar. Si entregas ahora, valen 0.`) : h('p', { class: 'apec-feedback ok' }, 'Verificaste los 5 ejercicios. Cuenta tu mejor verificación de cada uno.'),
+      pending ? h('p', { class: 'apec-feedback fail' }, `Te ${pending === 1 ? 'falta 1 ejercicio' : `faltan ${pending} ejercicios`} sin verificar. Si entregas ahora, valen 0.`) : h('p', { class: 'apec-feedback ok' }, `Verificaste los ${exam.exercises.length} ejercicios. Cuenta tu mejor verificación de cada uno.`),
       summary(),
       h('div', { class: 'apec-row' },
         h('button', { type: 'button', class: 'sqlc-btn', onclick: () => { view = 'task'; render(); } }, '◀ Volver a la prueba'),
@@ -423,7 +427,7 @@ function renderFinal() {
       h('p', {}, 'Descarga el PDF y súbelo a CREA: tiene tu nota, cómo trabajaste en cada ejercicio y tus explicaciones.'),
       h('div', { class: 'apec-row' }, h('button', { type: 'button', class: 'sqlc-btn sqlc-btn-primary', onclick: async (ev) => {
         const b = ev.currentTarget; b.disabled = true; b.textContent = 'Armando el PDF…';
-        try { const { downloadExamPdf } = await import('./pdf.js'); const fn = await downloadExamPdf({ st, exam, score: sc, control: controlCode(exam.seed, exam.trap, st.code.ej5) }); showToast(`📄 Descargado: ${fn}`); } catch (err) { showToast(`No se pudo armar el PDF: ${err.message}`); } finally { b.disabled = false; b.textContent = '📄 Descargar PDF para CREA'; }
+        try { const { downloadExamPdf } = await import('./pdf.js'); const fn = await downloadExamPdf({ st, exam, score: sc, control: controlCode(exam.seed, exam.trap, st.code[exam.exercises.find((x) => x.integrador).id]) }); showToast(`📄 Descargado: ${fn}`); } catch (err) { showToast(`No se pudo armar el PDF: ${err.message}`); } finally { b.disabled = false; b.textContent = '📄 Descargar PDF para CREA'; }
       } }, '📄 Descargar PDF para CREA')));
   }
   ui.body.append(card);

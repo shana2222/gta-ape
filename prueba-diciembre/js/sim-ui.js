@@ -31,7 +31,7 @@ const svgEl = (tag, attrs = {}) => {
 /* ======================================================================
    EDITOR (mismo comportamiento que el de Python: Tab, Enter con sangría, Ctrl+Enter)
    ====================================================================== */
-function codeEditor({ value, readonly = false, onInput = () => {}, onRun = () => {}, highlight }) {
+function codeEditor({ value, readonly = false, onInput = () => {}, onRun = () => {}, highlight, onPaste = null }) {
   if (readonly) {
     return { box: h('div', { class: 'apec-codeview' }, h('div', { class: 'apec-codeview-title' }, '📄 programa cargado en la placa'), h('pre', { class: 'apec-code', html: highlight(value) })), get value() { return value; } };
   }
@@ -41,6 +41,12 @@ function codeEditor({ value, readonly = false, onInput = () => {}, onRun = () =>
   const sync = () => { gutter.textContent = Array.from({ length: Math.max(1, editor.value.split('\n').length) }, (_, i) => i + 1).join('\n'); gutter.scrollTop = editor.scrollTop; };
   editor.addEventListener('input', () => { sync(); onInput(editor.value); });
   editor.addEventListener('scroll', () => { gutter.scrollTop = editor.scrollTop; });
+  if (onPaste) {
+    const block = (e) => { e.preventDefault(); onPaste(); };
+    editor.addEventListener('paste', block);
+    editor.addEventListener('drop', block);
+    editor.addEventListener('beforeinput', (e) => { if (e.inputType === 'insertFromPaste' || e.inputType === 'insertFromDrop') block(e); });
+  }
   editor.addEventListener('keydown', (e) => {
     e.stopPropagation();
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); onRun(); return; }
@@ -248,6 +254,7 @@ export function blocksView(state, ctx, highlight = escHtml, title = '🧩 Progra
 const PORT_ICON = { usb: '▭ USB', hdmi: '⏢ HDMI', bt: 'ᛒ Bluetooth', pin: '◉ Pines' };
 export function renderPorts(p, ctx, { verdict }) {
   const conn = {};
+  const io = {};
   if (ctx.done) p.devices.forEach((d) => { conn[d.id] = p.ports.find((pt) => pt.type === d.port && !Object.values(conn).includes(pt.id))?.id; });
   let selected = null;
   const msg = h('p', { class: 'apec-circuit-result', 'aria-live': 'polite' }, 'Toca un dispositivo para elegirlo.');
@@ -257,9 +264,13 @@ export function renderPorts(p, ctx, { verdict }) {
   const draw = () => {
     devBox.replaceChildren(...p.devices.map((d) => {
       const c = conn[d.id];
-      return h('button', { type: 'button', class: `apec-dev ${c ? (p.checkButton ? 'linked' : 'ok') : ''} ${selected === d.id ? 'sel' : ''}`, 'aria-pressed': String(selected === d.id), onclick: () => { if (c) { delete conn[d.id]; msg.textContent = `Desconectaste: ${d.name}.`; } else { selected = selected === d.id ? null : d.id; msg.textContent = selected ? `Ahora toca el conector donde va: ${d.name}.` : 'Toca un dispositivo para elegirlo.'; } draw(); } },
+      const tile = h('button', { type: 'button', class: `apec-dev ${c ? (p.checkButton ? 'linked' : 'ok') : ''} ${selected === d.id ? 'sel' : ''}`, 'aria-pressed': String(selected === d.id), onclick: () => { if (c) { delete conn[d.id]; msg.textContent = `Desconectaste: ${d.name}.`; } else { selected = selected === d.id ? null : d.id; msg.textContent = selected ? `Ahora toca el conector donde va: ${d.name}.` : 'Toca un dispositivo para elegirlo.'; } draw(); } },
         h('span', { class: 'apec-dev-icon', 'aria-hidden': 'true' }, d.icon), h('b', {}, d.name),
         c ? h('small', { class: p.checkButton ? '' : 'apec-dev-works' }, p.checkButton ? `🔗 en ${p.ports.find((x) => x.id === c)?.label || c} · toca para soltar` : `✔ ${d.works} · ${d.io}`) : h('small', {}, 'Sin conectar'));
+      if (!p.classify) return tile;
+      const seg = d.noClassify ? h('small', { class: 'apex-io-skip' }, 'Entrada y salida (no se clasifica)')
+        : h('div', { class: 'apex-io', role: 'radiogroup', 'aria-label': `${d.name}: ¿entrada o salida?` }, [['in', '⬅ Entrada'], ['out', 'Salida ➡']].map(([v, l]) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(io[d.id] === v), class: `apex-io-opt ${io[d.id] === v ? 'on' : ''}`, onclick: () => { io[d.id] = v; draw(); } }, l)));
+      return h('div', { class: `apex-dev-card ${io[d.id] ? 'classified' : ''}` }, tile, seg);
     }));
     const portBtn = (pt) => {
       const owner = p.devices.find((d) => conn[d.id] === pt.id);
@@ -284,10 +295,12 @@ export function renderPorts(p, ctx, { verdict }) {
   const checkBtn = p.checkButton ? h('div', { class: 'apec-sim-actions' }, h('button', { type: 'button', class: 'sqlc-btn sqlc-btn-primary', onclick: () => {
     const left = p.devices.filter((d) => !conn[d.id]).length;
     if (left) { verdict(ctx, false, `Todavía no conectaste ${left === 1 ? '1 dispositivo' : `${left} dispositivos`} (no se cuenta como intento).`); return; }
-    if (p.grade) { verdict(ctx, null, '', { conn: { ...conn }, portType: Object.fromEntries(p.ports.map((x) => [x.id, x.type])) }); return; }
+    const noIo = p.classify ? p.devices.filter((d) => !d.noClassify && !io[d.id]).length : 0;
+    if (noIo) { verdict(ctx, false, `Te falta marcar si ${noIo === 1 ? '1 dispositivo es' : `${noIo} dispositivos son`} de entrada o de salida (no se cuenta como intento).`); return; }
+    if (p.grade) { verdict(ctx, null, '', { conn: { ...conn }, io: { ...io }, portType: Object.fromEntries(p.ports.map((x) => [x.id, x.type])) }); return; }
     const right = p.devices.filter((d) => typeOf(conn[d.id]) === d.port).length;
     verdict(ctx, right === p.devices.length, `${right} de ${p.devices.length} dispositivos están bien conectados.`);
-  } }, '✔ Comprobar conexiones')) : null;
+  } }, p.classify ? '✔ Comprobar' : '✔ Comprobar conexiones')) : null;
   ctx.work.append(devBox, h('div', { class: 'apec-ports-hw' }, pcBox, mbBox), msg, checkBtn);
 }
 
@@ -478,10 +491,10 @@ const PART_TERMS = {
 const RES_NAME = { 10: '10 Ω', 100: '100 Ω', '10k': '10 kΩ' };
 
 /** Revisa las conexiones a la placa. wires: [[pata, pin]] · parts: ['led'] o ['led','led2'] · res: { led: '100', led2: '10' } */
-export function checkPinWiring(wires, parts, power, res = {}) {
+export function checkPinWiring(wires, parts, power, res = {}, pinMap = null) {
   const at = (t) => [...new Set(wires.filter(([a]) => a === t).map(([, b]) => b))];
   for (const k of parts) {
-    const L = LEDS[k];
+    const L = { ...LEDS[k], pin: pinMap?.[k] || LEDS[k].pin };
     for (const t of [L.plus, L.minus]) if (at(t).length > 1) return { ok: false, msg: `Una pata del ${L.name} tiene dos cables a lugares distintos. Cada pata va a un solo lugar.` };
     const a = at(L.plus)[0] || null; const c = at(L.minus)[0] || null;
     if (!a || !c) return { ok: false, msg: `Al ${L.name} le falta un cable en la ${!a ? 'pata larga (+)' : 'pata corta (−)'}.` };
@@ -498,10 +511,11 @@ export function checkPinWiring(wires, parts, power, res = {}) {
     }
   }
   if (!power) return { ok: false, msg: 'Las conexiones están bien, pero la placa no tiene energía. Conecta el USB (o la pila) para darle energía.' };
-  return { ok: true, msg: parts.includes('led2') ? '✔ ¡Funciona! Rojo en P0 con 100 Ω, verde en P1 con 10 Ω y las dos patas cortas comparten el GND (tierra común).' : '✔ LED bien conectado: resistencia de 100 Ω, pata larga en P0, pata corta en GND. ¡Y la placa tiene energía!' };
+  return { ok: true, msg: parts.includes('led2') ? `✔ ¡Funciona! Rojo en ${pinMap?.led || 'P0'} con 100 Ω, verde en ${pinMap?.led2 || 'P1'} con 10 Ω y las dos patas cortas comparten el GND (tierra común).` : '✔ LED bien conectado: resistencia de 100 Ω, pata larga en P0, pata corta en GND. ¡Y la placa tiene energía!' };
 }
 
-export function renderPinwire(p, ctx, { verdict }) {
+export function renderPinwire(p, ctx, { verdict, saveCode, loadCode }) {
+  if (p.editable) { renderPinwireProgram(p, ctx, { verdict, saveCode, loadCode }); return; }
   const parts = p.parts;
   const solved = { led: [['L+', 'P0'], ['L-', 'GND']], led2: [['V+', 'P1'], ['V-', 'GND']] };
   let wires = ctx.done ? parts.flatMap((k) => solved[k]) : [];
@@ -609,10 +623,148 @@ export function renderPinwire(p, ctx, { verdict }) {
     h('div', { class: 'apec-sim-col' }, ...resCtls, progView)));
 }
 
+
+/** Semáforo de la prueba: el estudiante arma el circuito Y programa los LED con bloques. Los LED se prenden según su circuito y su programa. */
+function renderPinwireProgram(p, ctx, { verdict, saveCode, loadCode }) {
+  const parts = p.parts;
+  const pinMap = p.pinMap || {};
+  let wires = [];
+  let power = false;
+  let pick = null;
+  const res = {};
+  let sim = null;
+  const box = h('div', { class: 'apec-circuit-svg apec-wires apec-pinwire' });
+  const result = h('p', { class: 'apec-circuit-result', 'aria-live': 'polite' }, 'Toca una pata del LED y después el pin de la placa donde va.');
+  const log = h('div', { class: 'apec-console apec-console-sm', 'aria-live': 'polite' }, h('div', { class: 'apec-console-hint' }, 'Toca ▶ Cargar en la placa para ver tu programa funcionando.'));
+  const at = (t) => [...new Set(wires.filter(([a]) => a === t).map(([, b]) => b))];
+  const lit = (k) => {
+    if (!power) return false;
+    const L = LEDS[k]; const plus = at(L.plus); const minus = at(L.minus);
+    if (plus.length !== 1 || minus.length !== 1 || minus[0] !== 'GND' || !res[k]) return false;
+    if (plus[0] === '3V') return true;
+    return Boolean(sim && sim.pins[plus[0]]);
+  };
+  const draw = () => {
+    const svg = svgEl('svg', { viewBox: '0 0 640 350', role: 'img', 'aria-label': `Conexiones: ${wires.map(([a, b]) => `${LEDS[PART_TERMS[a].part].name} ${PART_TERMS[a].label} a ${b}`).join(', ') || 'ninguna'}. Placa ${power ? 'con' : 'sin'} energía.` });
+    const ledSvg = (k) => {
+      const L = LEDS[k]; const on = lit(k); const r = res[k];
+      return `<g transform="translate(${L.x} 60)">
+        ${on ? `<circle cx="0" cy="10" r="44" fill="${L.color}" opacity=".35"/>` : ''}
+        <path d="M-22 40 V8 a22 22 0 0 1 44 0 V40 Z" fill="${on ? L.color : L.dim}" stroke="currentColor" stroke-width="2.5"/>
+        <rect x="-27" y="38" width="54" height="8" rx="2" fill="${L.dim}" stroke="currentColor" stroke-width="2"/>
+        <path d="M-10 46 V110 M28 46 V98" stroke="rgb(160,165,175)" stroke-width="4"/>
+        ${r ? `<rect x="-17" y="62" width="14" height="30" rx="5" fill="rgb(222,196,140)" stroke="rgb(120,90,40)" stroke-width="1.5"/><path d="M-17 70 h14 M-17 77 h14 M-17 84 h14" stroke="${r === '100' ? 'rgb(140,70,20)' : r === '10' ? 'rgb(20,20,20)' : 'rgb(200,30,30)'}" stroke-width="2"/><text x="-24" y="82" font-size="11" text-anchor="end" fill="currentColor">${RES_NAME[r]}</text>` : ''}
+        <text x="0" y="-22" text-anchor="middle" font-size="13" font-weight="700" fill="currentColor">${L.name} → ${pinMap[k] || L.pin}</text>
+      </g>`;
+    };
+    svg.innerHTML = `
+      <rect x="40" y="246" width="560" height="96" rx="16" fill="rgb(28,30,38)" stroke="rgb(10,12,16)" stroke-width="3"/>
+      <text x="320" y="272" text-anchor="middle" font-size="13" font-weight="800" fill="rgb(200,205,215)">micro:bit</text>
+      <g transform="translate(62 262)">${power ? '<text font-size="20">🔌</text><text x="26" y="-2" font-size="11" fill="rgb(126,231,135)">USB</text>' : '<text font-size="11" y="4" fill="rgb(150,150,160)">sin energía</text>'}</g>
+      ${parts.map(ledSvg).join('')}`;
+    for (const [name, x] of Object.entries(PADS)) {
+      const on = sim && name in sim.pins && sim.pins[name];
+      const g = svgEl('g', { class: `apec-term apec-pad ${pick?.id === name ? 'sel' : ''}`, tabindex: '0', role: 'button', 'aria-label': `Conector ${name} de la placa${on ? ', encendido' : ''}` });
+      g.append(svgEl('rect', { x: x - 30, y: 292, width: 60, height: 44, rx: 6, class: 'apec-pad-rect' }));
+      const t = svgEl('text', { x, y: 320, 'text-anchor': 'middle', 'font-size': 14, 'font-weight': 900, class: 'apec-pad-text' }); t.textContent = name; g.append(t);
+      if (on && power) g.append(svgEl('circle', { cx: x + 22, cy: 300, r: 4, fill: 'rgb(126,231,135)' }));
+      const act = () => onPick(name, 'pad');
+      g.addEventListener('click', act);
+      g.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(); } });
+      svg.append(g);
+    }
+    wires.forEach(([term, pad], i) => {
+      const A = PART_TERMS[term]; const x2 = PADS[pad];
+      const path = svgEl('path', { d: `M${A.x} ${A.y} C ${A.x} ${A.y + 80}, ${x2} 200, ${x2} 294`, class: 'apec-wire', style: `stroke:${A.color}`, tabindex: '0', role: 'button', 'aria-label': `Cable de ${LEDS[A.part].name} ${A.label} a ${pad}. Toca para quitarlo.` });
+      const remove = () => { wires.splice(i, 1); result.textContent = 'Quitaste un cable.'; draw(); };
+      path.addEventListener('click', remove);
+      path.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); remove(); } });
+      svg.append(path);
+    });
+    for (const [id, t] of Object.entries(PART_TERMS)) {
+      if (!parts.includes(t.part)) continue;
+      const g = svgEl('g', { class: `apec-term ${pick?.id === id ? 'sel' : ''}`, tabindex: '0', role: 'button', 'aria-label': `${LEDS[t.part].name}: ${t.label}` });
+      g.append(svgEl('circle', { cx: t.x, cy: t.y, r: 24, class: 'apec-term-hit' }));
+      g.append(svgEl('circle', { cx: t.x, cy: t.y, r: 11, class: 'apec-term-dot', style: `fill:${t.color}` }));
+      const tx = svgEl('text', { x: t.x + t.lx, y: t.y + 4, 'font-size': 12, fill: 'currentColor', 'text-anchor': t.anchor, 'font-weight': 700 });
+      tx.textContent = t.label; g.append(tx);
+      const act = () => onPick(id, 'term');
+      g.addEventListener('click', act);
+      g.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(); } });
+      svg.append(g);
+    }
+    box.replaceChildren(svg);
+  };
+  const onPick = (id, kind) => {
+    if (!pick) { pick = { id, kind }; result.textContent = kind === 'pad' ? `Elegiste ${id}. Ahora toca la pata del LED.` : 'Ahora toca el pin de la placa (P0, P1, P2, 3V o GND).'; draw(); return; }
+    if (pick.kind === kind) { pick = pick.id === id ? null : { id, kind }; draw(); return; }
+    const term = kind === 'term' ? id : pick.id; const pad = kind === 'pad' ? id : pick.id;
+    wires = wires.filter(([t]) => t !== term);
+    wires.push([term, pad]);
+    pick = null;
+    result.textContent = `Conectaste la ${PART_TERMS[term].label} del ${LEDS[PART_TERMS[term].part].name} a ${pad}.`;
+    draw();
+  };
+  const resCtls = parts.map((k) => {
+    const L = LEDS[k];
+    const boxR = h('div', { class: 'apec-cl-opts', role: 'radiogroup', 'aria-label': `Resistencia para el ${L.name}` });
+    const drawR = () => boxR.replaceChildren(...[['10', '10 Ω'], ['100', '100 Ω'], ['10k', '10 kΩ']].map(([v, l]) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(res[k] === v), class: `apec-pill ${res[k] === v ? 'on' : ''}`, onclick: () => { res[k] = v; drawR(); draw(); } }, l)));
+    drawR();
+    return h('fieldset', { class: 'apec-fieldset' }, h('legend', {}, `〰️ ${L.name}`), boxR);
+  });
+  const powerBtn = h('button', { type: 'button', class: 'sqlc-btn' });
+  const setPowerLabel = () => { powerBtn.textContent = power ? '🔌 Desconectar energía' : '🔌 Dar energía (USB)'; powerBtn.classList.toggle('sqlc-btn-run', !power); };
+  powerBtn.addEventListener('click', () => { power = !power; setPowerLabel(); draw(); });
+  setPowerLabel();
+  const clear = h('button', { type: 'button', class: 'sqlc-btn sqlc-btn-ghost', onclick: () => { wires = []; pick = null; result.textContent = 'Sin cables.'; draw(); } }, 'Quitar cables');
+
+  // ---- bloques ----
+  let area = null;
+  const holder = h('div', { class: 'apec-blockly apex-blockly-sm', 'aria-label': 'Área de bloques. Arrastra bloques desde las categorías de la izquierda.' }, h('p', { class: 'apec-muted apec-blockly-loading' }, 'Cargando los bloques…'));
+  const pyView = h('pre', { class: 'apec-code apec-blocks-py', hidden: true });
+  let state = p.blockStarter || null;
+  try { const saved = loadCode(p.id); if (saved) state = JSON.parse(saved); } catch { /* bloques viejos */ }
+  const refreshPy = () => { if (area) pyView.textContent = blocksToPython(area.save()).code; };
+  createWorkspace(holder, { state, only: p.toolbox || null, onChange: () => { if (area) { saveCode(p.id, JSON.stringify(area.save())); refreshPy(); } } })
+    .then((a) => { area = a; holder.querySelector('.apec-blockly-loading')?.remove(); refreshPy(); a.resize(); })
+    .catch(() => { holder.replaceChildren(h('p', { class: 'apec-feedback fail' }, 'No se pudieron cargar los bloques. Recarga la página.')); });
+  const ro = new ResizeObserver(() => area?.resize());
+  ro.observe(holder);
+  const getCode = () => (area ? blocksToPython(area.save()).code : '');
+  const showErr = (err) => { log.querySelector('.apec-console-hint')?.remove(); log.append(h('pre', { class: 'apec-con-err' }, err.toPython?.() || String(err))); if (err.hint) log.append(h('div', { class: 'apec-con-hint' }, `💡 ${err.hint}`)); };
+  const start = async () => {
+    sim?.stop();
+    log.replaceChildren();
+    const code = getCode();
+    if (!codeWithoutComments(code).trim()) { log.append(h('div', { class: 'apec-console-hint' }, 'Todavía no hay bloques adentro de «para siempre».')); return; }
+    sim = new MicrobitSim({ realtime: true, onChange: () => draw(), onLog: (t, err) => { if (err) showErr(err); } });
+    const ok = await sim.load(code);
+    if (ok) { sim.startForever(); log.append(h('div', { class: 'apec-con-sep ok' }, power ? '▶ programa cargado en la placa' : '▶ programa cargado · la placa no tiene energía: los LED no se van a prender')); }
+    draw();
+  };
+  const runBtn = h('button', { type: 'button', class: 'sqlc-btn sqlc-btn-run', onclick: start }, '▶ Cargar en la placa');
+  const stopBtn = h('button', { type: 'button', class: 'sqlc-btn', onclick: () => { sim?.stop(); sim = null; draw(); } }, '■ Apagar');
+  const pyBtn = h('button', { type: 'button', class: 'sqlc-btn sqlc-btn-ghost', onclick: (e) => { pyView.hidden = !pyView.hidden; e.currentTarget.textContent = pyView.hidden ? '🐍 Ver en Python' : '🐍 Ocultar Python'; } }, '🐍 Ver en Python');
+  const check = h('button', { type: 'button', class: 'sqlc-btn sqlc-btn-primary', onclick: () => {
+    const code = getCode();
+    if (!codeWithoutComments(code).trim()) { verdict(ctx, false, 'Todavía no programaste el semáforo (no se cuenta como intento).'); return; }
+    if (!wires.length) { verdict(ctx, false, 'Todavía no conectaste los LED (no se cuenta como intento).'); return; }
+    const st = checkPinWiring(wires, parts, power, res, pinMap);
+    verdict(ctx, null, '', { wires: wires.map((w) => [...w]), power, res: { ...res }, ok: st.ok, code });
+  } }, '✔ Comprobar');
+  ctx.onLeave(() => { sim?.stop(); ro.disconnect(); area?.dispose(); });
+  draw();
+  ctx.work.append(h('div', { class: 'apec-sim-grid2 apex-semaforo' },
+    h('div', { class: 'apec-sim-col' }, box, h('div', { class: 'apec-sim-actions' }, powerBtn, clear), result, h('div', { class: 'apex-res-row' }, ...resCtls)),
+    h('div', { class: 'apec-sim-col' },
+      h('div', { class: 'apec-ide' }, h('div', { class: 'apec-ide-title' }, h('span', {}, '🧩 Programa del semáforo (bloques)'), h('span', { class: 'apec-ide-keys' }, 'Básico · Pines · Bucles')), holder,
+        h('div', { class: 'apec-toolbar' }, runBtn, stopBtn, pyBtn, check), pyView, log))));
+}
+
 /* ======================================================================
    ENTRENAR UN MODELO DE IA
    ====================================================================== */
-export function renderMltrain(p, ctx, { verdict }) {
+export function renderMltrain(p, ctx, { verdict, saveCode, loadCode, onPaste }) {
   /* Estudio de IA (estilo moderno): Datos → Entrenar → Probar. Misma lógica y misma corrección que antes. */
   const assign = {};
   const reserve = p.reserve || {};
@@ -759,13 +911,38 @@ export function renderMltrain(p, ctx, { verdict }) {
     const wrong = rows.filter(({ t, r }) => r.best !== t.cat).length;
     const low = rows.filter(({ t, r }) => r.best === t.cat && r.conf < p.minConf).length;
     const mislabeled = examples().filter((e) => e.item.cat !== e.cat);
-    if (p.grade) { verdict(ctx, null, '', { rows: rows.map(({ t, r }) => ({ cat: t.cat, best: r.best, conf: r.conf })), counts: counts(), biased: biased(), requests: [...requests], mislabeled: mislabeled.length }); return; }
+    if (p.starter && /___/.test(codeWithoutComments(ed.value))) { verdict(ctx, false, 'Completa los <code>___</code> del programa de la alarma antes de comprobar (no se cuenta como intento).'); return; }
+    if (p.grade) { verdict(ctx, null, '', { code: p.starter ? ed.value : '', rows: rows.map(({ t, r }) => ({ cat: t.cat, best: r.best, conf: r.conf })), counts: counts(), biased: biased(), requests: [...requests], mislabeled: mislabeled.length }); return; }
     const biasHint = p.reserve && biased() ? ' Mira el balance: ¿de qué clase hay pocas fotos? Pide más de ese tipo.' : '';
     if (wrong) { verdict(ctx, false, `El modelo se equivoca con ${wrong} animal${wrong === 1 ? '' : 'es'}. ${p.fail}${biasHint}`); return; }
     if (low) { verdict(ctx, false, `Acierta, pero con menos de ${p.minConf} % de confianza. ${p.lowConf}${biasHint}`); return; }
     if (mislabeled.length) { verdict(ctx, false, `La prueba salió bien, pero hay fotos en la clase equivocada (${mislabeled.map((e) => e.item.name).join(', ')}). Sácalas o muévelas.`); return; }
     verdict(ctx, true, '');
   } }, `✔ Comprobar · meta ${p.minConf} %`);
+
+  /* ---- programa: alarma de sesgo ---- */
+  const ed = codeEditor({ value: (p.starter && loadCode?.(p.id)) ?? p.starter ?? '', onInput: (v) => saveCode?.(p.id, v), onRun: () => runAlarm(), highlight: (x) => x, onPaste });
+  const alarmOut = h('div', { class: 'mlx-alarm-out', 'aria-live': 'polite' }, 'Toca ▶ Probar para correr el programa con las fotos que tienes ahora.');
+  const runAlarm = async () => {
+    const [perros, gatos] = counts();
+    let out = '';
+    const it = new Interpreter({ globals: { perros, gatos }, write: (t) => { out += t; }, maxSteps: 5000 });
+    try {
+      if (/___/.test(codeWithoutComments(ed.value))) throw Object.assign(new Error('Todavía quedan espacios ___ sin completar.'), { plain: true });
+      await it.run(ed.value);
+      alarmOut.replaceChildren(h('small', {}, `Con perros = ${perros} y gatos = ${gatos}:`), h('pre', { class: 'apec-con-out' }, out || '(no mostró nada)'));
+    } catch (e) {
+      alarmOut.replaceChildren(h('small', {}, `Con perros = ${perros} y gatos = ${gatos}:`), ...[h('pre', { class: 'apec-con-err' }, e.plain ? e.message : (e.toPython?.() || String(e))), e.hint ? h('div', { class: 'apec-con-hint' }, `💡 ${e.hint}`) : null].filter(Boolean));
+    }
+  };
+  const alarmCard = p.starter ? h('div', { class: 'mlx-card mlx-alarm' },
+    h('div', { class: 'mlx-alarm-code' },
+      h('div', { class: 'mlx-card-head' }, h('span', { class: 'mlx-title' }, '🐍 alarma.py'), h('span', { class: 'mlx-badge' }, 'Python')),
+      h('p', { class: 'mlx-hint' }, 'Completa los ___. Las variables perros y gatos traen la cantidad de fotos de cada clase que tienes ahora en el estudio.'),
+      ed.box),
+    h('div', { class: 'mlx-alarm-side' },
+      h('button', { type: 'button', class: 'sqlc-btn sqlc-btn-run', onclick: () => runAlarm() }, '▶ Probar con mis datos'),
+      alarmOut)) : null;
 
   const draw = () => { drawData(); drawBalance(); drawSteps(); if (selected) drawPreview(); };
   draw(); drawPicker(); drawPreview();
@@ -774,7 +951,8 @@ export function renderMltrain(p, ctx, { verdict }) {
     h('div', { class: 'mlx-flow' },
       col(1, 'Datos', 'Fotos etiquetadas por clase', poolBox, classBox),
       col(2, 'Entrenar', 'Revisa el balance y entrena', balanceBox, trainCard),
-      col(3, 'Probar', 'Animales que el modelo nunca vio', h('div', { class: 'mlx-card mlx-tester' }, preview, picker, check), resultBox))));
+      col(3, 'Probar', 'Animales que el modelo nunca vio', h('div', { class: 'mlx-card mlx-tester' }, preview, picker, check), resultBox)),
+    alarmCard ? col(4, 'Programar', 'La alarma que avisa si los datos tienen sesgo', alarmCard) : null));
 }
 
 /* ======================================================================
