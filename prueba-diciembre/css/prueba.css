@@ -1,0 +1,65 @@
+/* Prueba APE · Diciembre (página propia: usa la base visual de la consola APE) */
+html, body { margin: 0; background: #0d1117; }
+.apex-root { position: fixed; inset: 0; z-index: 1; }
+.apex-root h1.apec-title { margin: 0; font-size: 20px; }
+.apex-card { max-width: 980px; margin: 0 auto; background: var(--c-panel); border: 1px solid var(--c-border); border-radius: 16px; padding: 20px 22px; display: grid; gap: 12px; }
+.apex-card h3 { margin: 0; font-size: 24px; }
+.apex-map th { white-space: nowrap; }
+.apex-form { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; }
+.apex-form label { display: grid; gap: 4px; font-weight: 700; }
+.apex-input { font: inherit; font-size: 17px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--c-border); background: var(--c-panel-2); color: var(--c-text); }
+@media (max-width: 640px) { .apex-form { grid-template-columns: 1fr; } }
+.apex-q { display: grid; gap: 6px; padding: 10px 0; border-top: 1px dashed var(--c-border); }
+.apex-q p { margin: 0; }
+.apex-routes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+@media (max-width: 760px) { .apex-routes { grid-template-columns: 1fr; } }
+.apex-route { display: grid; gap: 6px; justify-items: start; text-align: left; padding: 14px; border-radius: 14px; border: 2px solid var(--c-border); background: var(--c-panel-2); color: var(--c-text); cursor: pointer; font: inherit; }
+.apex-route b { font-size: 19px; }
+.apex-route small { color: var(--c-muted); font-size: 14px; }
+.apex-route.on { border-color: var(--c-accent); }
+.apex-route-icon { font-size: 28px; }
+.apex-sug { font-size: 12px; font-weight: 800; padding: 2px 8px; border-radius: 99px; background: var(--c-accent); color: var(--c-accent-ink); }
+.apex-route-tag { display: inline-block; margin-bottom: 8px; font-size: 13px; font-weight: 800; padding: 2px 10px; border-radius: 99px; border: 1px solid var(--c-accent); color: var(--c-accent); }
+.apex-tab.missed { border-color: var(--c-fail); color: var(--c-fail); }
+.apex-help { margin: 8px 0; border: 1px solid var(--c-border); border-radius: 10px; padding: 6px 10px; background: var(--c-panel-2); }
+.apex-help summary { cursor: pointer; font-weight: 700; }
+.apex-help[open] summary { margin-bottom: 6px; }
+.apex-steps, .apex-data, .apex-ext { margin: 8px 0; padding: 8px 12px; border-left: 4px solid var(--c-primary); background: var(--c-panel-2); border-radius: 8px; }
+.apex-steps small, .apex-data small, .apex-ext small { font-weight: 800; color: var(--c-muted); }
+.apex-steps ol { margin: 4px 0 0; padding-left: 20px; }
+.apex-ext { border-left-color: var(--c-accent); }
+.apex-ext p { margin: 4px 0; }
+.apex-challenge { font-size: 1.02em; }
+.apex-check { display: flex; gap: 6px; align-items: center; margin-top: 6px; font-size: 14px; }
+.apex-expr { width: 100%; }
+.apex-tries { margin: 8px 0 4px; font-weight: 700; color: var(--c-muted); }
+.apex-tries.ok { color: var(--c-success); }
+.apex-tries.fail { color: var(--c-fail); }
+.apex-locked { background: var(--c-panel); border: 1px solid var(--c-border); border-radius: 14px; padding: 16px; }
+.apex-summary .apex-dot { display: inline-block; margin: 2px 14px 2px 0; }
+.apex-dot { font-size: 14px; color: var(--c-muted); }
+.apex-dot.ok { color: var(--c-success); }
+.apex-dot.fail { color: var(--c-fail); }
+.apex-score { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.apex-score > div { display: grid; justify-items: center; padding: 14px; border-radius: 14px; background: var(--c-panel-2); border: 1px solid var(--c-border); }
+.apex-score b { font-size: 34px; color: var(--c-accent); }
+.apex-score small { color: var(--c-muted); }
+.apex-matrix { margin: 8px 0; width: max-content; }
+.apex-trap { color: transparent; font-size: 2px; line-height: 0; display: block; height: 0; overflow: hidden; user-select: none; pointer-events: none; }
+.apec-choice.picked { border-color: var(--c-accent); box-shadow: 0 0 0 2px var(--c-accent) inset; }
+.apec-mb-goals li[hidden], .apec-circuit-result[hidden] { display: none; }
+@media (max-width: 640px) { .apex-summary tr { display: grid; } .apex-score b { font-size: 24px; } .apex-card { padding: 14px; } }
+.apex-card h2 { margin: 0; font-size: 26px; }
+.apex-h { margin: 4px 0 8px; font-size: 23px; line-height: 1.2; }
+.apex-critbox { margin: 10px 0 4px; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--c-border); background: var(--c-panel-2); }
+.apex-critbox small { font-weight: 800; color: var(--c-muted); }
+.apex-crit { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
+.apex-crit li { display: grid; grid-template-columns: 22px 1fr auto; gap: 6px; align-items: baseline; font-size: 15px; }
+.apex-crit li b { font-size: 13px; color: var(--c-muted); }
+.apex-crit li.ok { color: var(--c-success); }
+.apex-crit li.ok b { color: var(--c-success); }
+.apex-crit li.fail { color: var(--c-fail); }
+.apex-tries.done { color: var(--c-accent); }
+.apex-pts { font-weight: 800; white-space: nowrap; }
+.apec-dev.linked { border-color: var(--c-primary); }
+.apec-port.busy { border-color: var(--c-primary); }
